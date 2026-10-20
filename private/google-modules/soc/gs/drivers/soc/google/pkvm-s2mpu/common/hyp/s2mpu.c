@@ -32,9 +32,9 @@
 
 #define PA_MAX				((phys_addr_t)SZ_1G * NR_GIGABYTES)
 
-#define SYNC_MAX_RETRIES		5
 #define SYNC_TIMEOUT			5
 #define SYNC_TIMEOUT_MULTIPLIER		3
+#define SYNC_DEADLINE_US		1000000 /* 1s, as for SMMUv3 */
 
 #define CTX_CFG_ENTRY(ctxid, nr_ctx, vid) \
 	(CONTEXT_CFG_VALID_VID_CTX_VID(ctxid, vid) \
@@ -235,15 +235,18 @@ static void __maybe_unused __set_control_regs_v9(struct pkvm_iommu *dev)
 /*
  * Poll the given SFR until its value has all bits of a given mask set.
  * Returns true if successful, false if not successful after a given number of
- * attempts.
+ * attempts or once the deadline has passed.
  */
-static bool __wait_until(void __iomem *addr, u32 mask, size_t max_attempts)
+static bool __wait_until(void __iomem *addr, u32 mask, size_t max_attempts,
+			 u64 deadline)
 {
 	size_t i;
 
 	for (i = 0; i < max_attempts; i++) {
 		if ((readl_relaxed(addr) & mask) == mask)
 			return true;
+		if (mod_ops->get_time() >= deadline)
+			break;
 	}
 	return false;
 }
@@ -262,7 +265,8 @@ static void __sync_cmd_start(void *dev_va)
 
 static void __invalidation_barrier_slow(void *dev_va)
 {
-	size_t i, timeout;
+	size_t timeout = SYNC_TIMEOUT;
+	u64 deadline;
 
 	/*
 	 * Check if the SYNC_COMP_COMPLETE bit has been set for individual
@@ -277,16 +281,26 @@ static void __invalidation_barrier_slow(void *dev_va)
 	 *
 	 * The algorithm will try initiating the SYNC if the SYNC_COMP_COMPLETE
 	 * bit has not been set after a given number of attempts, increasing the
-	 * timeout exponentially each time. If this cycle fails a given number
-	 * of times, the algorithm will give up completely to avoid deadlock.
+	 * timeout exponentially each time. If the hardware has not confirmed
+	 * the drain by the deadline, devices may still be accessing the memory
+	 * and it is not safe to continue.
 	 */
-	timeout = SYNC_TIMEOUT;
-	for (i = 0; i < SYNC_MAX_RETRIES; i++) {
+	deadline = mod_ops->get_time() + SYNC_DEADLINE_US;
+	do {
 		__sync_cmd_start(dev_va);
-		if (__wait_until(dev_va + REG_NS_SYNC_COMP, SYNC_COMP_COMPLETE, timeout))
-			break;
+		if (__wait_until(dev_va + REG_NS_SYNC_COMP, SYNC_COMP_COMPLETE,
+				 timeout, deadline))
+			return;
 		timeout *= SYNC_TIMEOUT_MULTIPLIER;
-	}
+	} while (mod_ops->get_time() < deadline);
+
+	/* It may have completed between the last read and the deadline. */
+	if (readl_relaxed(dev_va + REG_NS_SYNC_COMP) & SYNC_COMP_COMPLETE)
+		return;
+
+	if (mod_ops->puts)
+		mod_ops->puts("S2MPU: DMA invalidation SYNC timed out");
+	BUG();
 }
 
 /* Initiate invalidation barrier. */
