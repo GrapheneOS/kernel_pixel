@@ -1017,6 +1017,10 @@ void *usb_psy_setup(struct i2c_client *client, struct logbuffer *log,
 	if (!usb)
 		return ERR_PTR(-ENOMEM);
 
+	retval = devm_mutex_init(dev, &usb->lock);
+	if (retval)
+		return ERR_PTR(retval);
+
 	usb->tcpc_client = client;
 	usb->log = log;
 	usb->psy_ops = ops;
@@ -1053,13 +1057,22 @@ void *usb_psy_setup(struct i2c_client *client, struct logbuffer *log,
 
 	usb->main_chg_psy_name = (char *)of_get_property(dn, "main-chg-psy-name", NULL);
 
+	retval = device_add_groups(dev, usb_psy_sysfs_groups);
+	if (retval < 0) {
+		logbuffer_logk(usb->log, LOGLEVEL_INFO,
+			       "usb_psy: Unable to create sysfs attr groups, ret=%d",
+			       retval);
+		ret = ERR_PTR(retval);
+		goto chg_psy_put;
+	}
+
 	usb_cfg.drv_data = usb;
 	usb_cfg.of_node =  dev->of_node;
 	usb->usb_psy = power_supply_register(dev, &usb_psy_desc, &usb_cfg);
 	if (IS_ERR(usb->usb_psy)) {
 		dev_err(dev, "usb: Power supply register failed");
 		ret = usb->usb_psy;
-		goto chg_psy_put;
+		goto remove_groups;
 	}
 	usb->usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
 
@@ -1141,16 +1154,6 @@ void *usb_psy_setup(struct i2c_client *client, struct logbuffer *log,
 	/* vote default value after icl_work is initialized */
 	gvotable_use_default(usb->dead_battery_el, true);
 
-	devm_mutex_init(dev, &usb->lock);
-	retval = device_add_groups(dev, usb_psy_sysfs_groups);
-	if (retval < 0) {
-		logbuffer_logk(usb->log, LOGLEVEL_INFO,
-			       "usb_psy: Unable to create sysfs attr groups, ret=%d",
-			       retval);
-		ret = ERR_PTR(retval);
-		goto unreg_dead_battery_el;
-	}
-
 	return usb;
 
 unreg_dead_battery_el:
@@ -1166,6 +1169,8 @@ usb_psy_unreg:
 		power_supply_put(usb->main_chg_psy);
 	if (!IS_ERR_OR_NULL(usb->usb_psy))
 		power_supply_unregister(usb->usb_psy);
+remove_groups:
+	device_remove_groups(dev, usb_psy_sysfs_groups);
 chg_psy_put:
 	if (!IS_ERR_OR_NULL(usb->chg_psy))
 		power_supply_put(usb->chg_psy);
