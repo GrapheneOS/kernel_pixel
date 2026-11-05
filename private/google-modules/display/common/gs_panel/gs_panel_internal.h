@@ -36,7 +36,6 @@ int gs_panel_initialize_gs_connector(struct gs_panel *ctx, struct drm_device *dr
 int gs_panel_set_op_hz(struct gs_panel *ctx, unsigned int hz);
 
 /* drm_bridge_funcs.c */
-const struct drm_bridge_funcs *get_panel_drm_bridge_funcs(void);
 /**
  * gs_panel_set_backlight_state() - sets the state for the backlight
  * @ctx: Pointer to gs_panel
