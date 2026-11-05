@@ -71,7 +71,6 @@ static void mfc_core_sscd_release(struct device *dev)
 
 static struct platform_device mfc_core_sscd_dev = {
 	.name            = MFC_CORE_NAME,
-	.driver_override = SSCD_NAME,
 	.id              = -1,
 	.dev             = {
 		.platform_data = &mfc_core_sscd_platdata,
@@ -755,7 +754,10 @@ static int mfc_core_probe(struct platform_device *pdev)
 #endif
 
 #ifdef CONFIG_MFC_USE_COREDUMP
-	ret = platform_device_register(&mfc_core_sscd_dev);
+	device_initialize(&mfc_core_sscd_dev.dev);
+	ret = device_set_driver_override(&mfc_core_sscd_dev.dev, SSCD_NAME);
+	if (!ret)
+		ret = platform_device_add(&mfc_core_sscd_dev);
 	if (ret) {
 		platform_device_put(&mfc_core_sscd_dev);
 		dev_err(&pdev->dev, "failed to register sscd_dev\n");
