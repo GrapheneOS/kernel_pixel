@@ -68,7 +68,6 @@ static void bigo_sscd_release(struct device *dev)
 
 static struct platform_device bigo_sscd_dev = {
 	.name            = BIGO_CHRDEV_NAME,
-	.driver_override = SSCD_NAME,
 	.id              = -1,
 	.dev             = {
 		.platform_data = &bigo_sscd_platdata,
@@ -848,7 +847,10 @@ static int bigo_probe(struct platform_device *pdev)
 		rc = 0;
 	}
 
-	rc = platform_device_register(&bigo_sscd_dev);
+	device_initialize(&bigo_sscd_dev.dev);
+	rc = device_set_driver_override(&bigo_sscd_dev.dev, SSCD_NAME);
+	if (!rc)
+		rc = platform_device_add(&bigo_sscd_dev);
 	if (rc) {
 		platform_device_put(&bigo_sscd_dev);
 		pr_warn("Failed to register bigo_sscd_dev.\n");
