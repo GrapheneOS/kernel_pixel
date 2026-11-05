@@ -35,6 +35,7 @@ struct iov_iter;
 
 #include "../aoc-interface.h"
 #include "google-aoc-enum.h"
+#include "aoc_alsa_usb.h"
 #include "usbaudio.h"
 #include "audiometrics.h"
 
@@ -618,13 +619,6 @@ int aoc_audio_mic_mask_set(struct aoc_chip *chip, bool is_voice);
 
 int aoc_audio_us_record(struct aoc_chip *chip, bool enable);
 
-bool aoc_alsa_usb_callback_register(
-	void (*callback)(struct usb_device *, struct usb_host_endpoint *));
-void aoc_alsa_usb_callback_unregister(void);
-
-void usb_audio_offload_connect(struct snd_usb_audio *chip);
-void usb_audio_offload_disconnect(struct snd_usb_audio *chip);
-void usb_audio_offload_suspend(struct usb_interface *intf, pm_message_t message);
-
 bool aoc_alsa_dp_playback_enabled(void);
+
 #endif
