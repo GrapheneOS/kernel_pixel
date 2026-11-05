@@ -24,7 +24,7 @@ load(
     "kernel_unstripped_modules_archive",
     "merged_kernel_uapi_headers",
 )
-load("//private/devices/google/common:constants.bzl", "PIXEL_GKI_MODULES_LIST")
+load("//private/devices/google/common:constants.bzl", "PIXEL_GKI_MODULES_PATHS")
 load("//private/devices/google/common/kleaf:create_file.bzl", "create_file")
 load("//private/devices/google/common/kleaf:image_props.bzl", "image_props")
 load("//private/devices/google/common/kleaf:merged_uapi_headers.bzl", "merged_uapi_headers")
@@ -325,7 +325,7 @@ def device_build(
         name = target_system_dlkm_modules_list,
         out = "{}/system_dlkm.modules".format(name),
         # The list is used to filter modules with `grep -w`.
-        contents = ["^kernel/" + m for m in PIXEL_GKI_MODULES_LIST],
+        contents = PIXEL_GKI_MODULES_PATHS,
         visibility = ["//visibility:private"],
     )
 
