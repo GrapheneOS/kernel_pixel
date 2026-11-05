@@ -18,7 +18,8 @@
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
 #include <linux/pfn.h>
-#include <soc/google/gcma.h>
+#include <linux/gcma.h>
+#include <trace/hooks/mm.h>
 
 #include "samsung-dma-heap.h"
 #include "gcma_heap.h"
@@ -83,7 +84,7 @@ struct page *gcma_alloc(struct gcma_heap *gcma_heap, unsigned long size)
 
 	pfn = PFN_DOWN(paddr);
 	page = phys_to_page(paddr);
-	gcma_alloc_range(pfn, pfn + (size >> PAGE_SHIFT) - 1);
+	gcma_alloc_range(pfn, pfn + (size >> PAGE_SHIFT) - 1, BASE_GFP);
 	gcma_set_size(page, size);
 	inc_gcma_heap_stat(gcma_heap, USAGE, size);
 	/*
@@ -415,13 +416,39 @@ static struct platform_driver gcma_heap_driver = {
 	.probe		= gcma_heap_probe,
 };
 
+static bool gcma_meminfo_hooked;
+
+/* The GCMA areas are reserved memory, which MemTotal does not include. */
+static void gcma_heap_si_meminfo_adjust(void *data, unsigned long *totalram,
+					unsigned long *freeram)
+{
+	*totalram += gcma_stat_get(TOTAL_PAGE);
+}
+
 int __init gcma_dma_heap_init(void)
 {
+	int ret;
+
 	gcma_heap_sysfs_init();
-	return platform_driver_register(&gcma_heap_driver);
+	ret = platform_driver_register(&gcma_heap_driver);
+	if (ret)
+		return ret;
+
+	/* The hook only corrects MemTotal, so the heaps do not depend on it. */
+	ret = register_trace_android_vh_si_meminfo_adjust(gcma_heap_si_meminfo_adjust,
+							  NULL);
+	if (ret)
+		pr_warn("gcma_heap: cannot register the MemTotal hook (%d)\n", ret);
+	else
+		gcma_meminfo_hooked = true;
+
+	return 0;
 }
 
 void gcma_dma_heap_exit(void)
 {
 	platform_driver_unregister(&gcma_heap_driver);
+	if (gcma_meminfo_hooked)
+		unregister_trace_android_vh_si_meminfo_adjust(gcma_heap_si_meminfo_adjust,
+							      NULL);
 }
