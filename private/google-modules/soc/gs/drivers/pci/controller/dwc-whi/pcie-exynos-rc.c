@@ -5098,6 +5098,8 @@ skip_sep_request_irq:
 		}
 	}
 
+	/* CLKREQ and L1 substates are configured by this controller. */
+	pci->l1ss_support = true;
 	/* Endpoints are powered and rescanned by exynos_pcie_rc_poweron(). */
 	pp->use_linkup_irq = true;
 	ret = dw_pcie_host_init(pp);
