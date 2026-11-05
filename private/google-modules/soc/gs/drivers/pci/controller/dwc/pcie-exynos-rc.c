@@ -5492,6 +5492,8 @@ skip_sep_request_irq:
 		dev_dbg(&pdev->dev, "MSI is supported with 64-bit mask.\n");
 	}
 
+	/* The controller configures CLKREQ and L1 substates for its endpoints. */
+	pci->l1ss_support = true;
 	/* Endpoints are powered and rescanned by exynos_pcie_rc_poweron(). */
 	pp->use_linkup_irq = true;
 	ret = dw_pcie_host_init(pp);
