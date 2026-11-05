@@ -75,6 +75,12 @@ done:
 	return subs;
 }
 
+static void usb_audio_offload_quirks(struct snd_usb_audio *chip)
+{
+	chip->quirk_flags &= ~QUIRK_FLAG_GENERIC_IMPLICIT_FB;
+	chip->quirk_flags |= QUIRK_FLAG_SKIP_IMPLICIT_FB;
+}
+
 static void usb_audio_offload_connect(struct snd_usb_audio *chip)
 {
 	int card_num;
@@ -91,10 +97,6 @@ static void usb_audio_offload_connect(struct snd_usb_audio *chip)
 		return;
 	pr_info("%s card%d connected", __func__, card_num);
 	uadev[card_num] = chip;
-	mutex_lock(&chip->mutex);
-	chip->quirk_flags &= ~QUIRK_FLAG_GENERIC_IMPLICIT_FB;
-	chip->quirk_flags |= QUIRK_FLAG_SKIP_IMPLICIT_FB;
-	mutex_unlock(&chip->mutex);
 	if (aoc_usb_ops)
 		aoc_usb_ops->connection(true);
 }
@@ -219,6 +221,7 @@ void aoc_alsa_usb_callback_unregister(const struct aoc_alsa_usb_ops *ops)
 EXPORT_SYMBOL_GPL(aoc_alsa_usb_callback_unregister);
 
 static struct snd_usb_platform_ops aoc_platform_ops = {
+	.quirks_cb = usb_audio_offload_quirks,
 	.connect_cb = usb_audio_offload_connect,
 	.disconnect_cb = usb_audio_offload_disconnect,
 };
