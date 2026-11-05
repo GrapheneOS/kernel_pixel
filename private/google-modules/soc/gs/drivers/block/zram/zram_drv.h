@@ -15,6 +15,7 @@
 #ifndef _ZRAM_DRV_H_
 #define _ZRAM_DRV_H_
 
+#include <linux/bio.h>
 #include <linux/rwsem.h>
 #include <linux/zsmalloc.h>
 #include <linux/crypto.h>
@@ -118,6 +119,7 @@ struct zram {
 	bool claim; /* Protected by disk->open_mutex */
 #ifdef CONFIG_ZRAM_GS_WRITEBACK
 	struct file *backing_dev;
+	struct bio_set read_bioset;
 	spinlock_t wb_limit_lock;
 	bool wb_limit_enable;
 	u64 bd_wb_limit;
@@ -143,6 +145,5 @@ bool zram_test_flag(struct zram *zram, u32 index, enum zram_pageflags flag);
 
 struct bio;
 void zram_bio_endio(struct zram *zram, struct bio *bio, bool is_write, int err);
-void zram_page_write_endio(struct zram *zram, struct page *page, int err);
 unsigned long zram_stat_read(struct zram *zram, enum zram_stat_item item);
 #endif
