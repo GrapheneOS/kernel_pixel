@@ -1161,7 +1161,7 @@ static void eh_setup_dcmd(struct eh_device *eh_dev, unsigned int index,
 	 * 4096B aligned, max 4096B of data
 	 */
 	alignment = 1UL << __ffs((unsigned long)src);
-	if (alignment < 64 || slen > alignment) {
+	if (!virt_addr_valid(src) || alignment < 64 || slen > alignment) {
 		src_vaddr = (void *)(*per_cpu_ptr(eh_dev->bounce_buffer, index));
 		memcpy(src_vaddr, src, slen);
 		src_paddr = virt_to_phys(src_vaddr);
@@ -1183,7 +1183,7 @@ static void eh_setup_dcmd(struct eh_device *eh_dev, unsigned int index,
 				  virt_to_phys(&eh_dev->decompr_status[index]));
 #endif
 
-	src_data = (__ffs(alignment) - 5) << EH_DCMD_BUF_SIZE_SHIFT;
+	src_data = ((u64)__ffs(alignment) - 5) << EH_DCMD_BUF_SIZE_SHIFT;
 	src_data |= src_paddr;
 	eh_write_register(eh_dev, EH_REG_DCMD_BUF0(index), src_data);
 	eh_write_register(eh_dev, EH_REG_DCMD_BUF1(index), 0);
