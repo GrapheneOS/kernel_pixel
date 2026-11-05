@@ -12,6 +12,7 @@ load("@kleaf//build/kernel/kleaf:constants.bzl", "COMMON_KCFLAGS")
 load(
     "@kleaf//build/kernel/kleaf:kernel.bzl",
     "dtb_image",
+    "dtbo_image",
     "kernel_abi",
     "kernel_build",
     "kernel_build_config",
@@ -169,6 +170,7 @@ def device_build(
     target_boot_image_selection = "{}/boot_image_selection".format(name)
     target_boot_image = "{}/boot_image".format(name)
     target_dtb_image = "{}/dtb_image".format(name)
+    target_dtbo_image = "{}/dtbo_image".format(name)
     target_dist_files = "{}/dist_files".format(name)
     target_dist = "{}/dist".format(name)
     target_kernel_abi = "{}/kernel_abi".format(name)
@@ -413,7 +415,7 @@ def device_build(
         build_vendor_kernel_boot = build_vendor_kernel_boot,
         build_system_dlkm = build_system_dlkm,
         build_vendor_dlkm = build_vendor_dlkm,
-        build_dtbo = build_dtbo,
+        build_dtbo = False,
         boot_image_outs = ["vendor_kernel_boot.img"] if build_vendor_kernel_boot else [],
         ramdisk_compression = "lz4",
         modules_list = target_vendor_ramdisk_modules_list,
@@ -425,7 +427,6 @@ def device_build(
         vendor_dlkm_modules_list = target_vendor_dlkm_modules_list if build_system_dlkm else target_merged_dlkm_modules_list,
         vendor_dlkm_modules_blocklist = target_vendor_dlkm_modules_blocklist if build_system_dlkm else target_merged_dlkm_modules_blocklist,
         vendor_dlkm_props = target_vendor_dlkm_props,
-        dtbo_srcs = [target_dtbos] if build_dtbo else None,
         deps = [
             target_system_dlkm_file_contexts,
             target_vendor_dlkm_file_contexts,
@@ -464,6 +465,15 @@ def device_build(
         "//common:kernel_aarch64_headers",
         "//private/devices/google/common:kernel_gki_modules",
     ]
+
+    if build_dtbo:
+        dtbo_image(
+            name = target_dtbo_image,
+            srcs = [target_dtbos],
+            opts = ["--page_size=4096", "--id=/:board_id", "--rev=/:board_rev"],
+            visibility = ["//visibility:private"],
+        )
+        dist_targets.append(target_dtbo_image)
 
     if build_system_dlkm:
         dist_targets += [
