@@ -2849,7 +2849,8 @@ static int __init aoc_init(void)
 		goto err_aoc_driver;
 	}
 
-	if (platform_device_register(&sscd_dev) != 0) {
+	if (platform_device_register(&sscd_dev)) {
+		platform_device_put(&sscd_dev);
 		pr_err("failed to register AoC coredump device\n");
 		goto err_aoc_coredump;
 	}
