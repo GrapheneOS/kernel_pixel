@@ -11,11 +11,13 @@
 
 #include <linux/delay.h>
 #include <linux/kernel.h>
+#include <linux/kthread.h>
 #include <linux/module.h>
 #include <linux/of_gpio.h>
 #include <linux/of_graph.h>
 #include <linux/of_platform.h>
 #include <linux/version.h>
+#include <linux/workqueue.h>
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_print.h>
@@ -1760,6 +1762,7 @@ static void gs_panel_init_te2(struct gs_panel *ctx)
 
 int gs_dsi_panel_common_init(struct mipi_dsi_device *dsi, struct gs_panel *ctx)
 {
+	struct gs_local_hbm_work_data *work = &ctx->lhbm.work_data;
 	struct device *dev = &dsi->dev;
 	int ret = 0;
 
@@ -1879,7 +1882,9 @@ int gs_dsi_panel_common_init(struct mipi_dsi_device *dsi, struct gs_panel *ctx)
 #if IS_ENABLED(CONFIG_OF)
 	ctx->bridge.of_node = ctx->gs_connector->kdev->of_node;
 #endif
-	devm_drm_bridge_add(dev, &ctx->bridge);
+	ret = devm_drm_bridge_add(dev, &ctx->bridge);
+	if (ret)
+		goto err_panel;
 
 	/* Parse device tree - Backlight */
 	ret = gs_panel_of_parse_backlight(ctx);
@@ -1921,6 +1926,13 @@ int gs_dsi_panel_common_init(struct mipi_dsi_device *dsi, struct gs_panel *ctx)
 
 err_panel:
 	drm_panel_remove(&ctx->base);
+	if (work->wq) {
+		cancel_delayed_work_sync(&work->timeout_work);
+		destroy_workqueue(work->wq);
+	}
+	if (!IS_ERR_OR_NULL(work->thread))
+		kthread_stop(work->thread);
+
 	dev_err(dev, "failed to probe gs common panel driver (%d)\n", ret);
 
 	return ret;
