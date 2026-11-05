@@ -23,6 +23,9 @@ build --kernel_package=ack
 # Do not download prebuilt fips140.ko over HTTP
 build --nouse_prebuilt_fips140
 
+# Retain the console SRCU exports used by atomic-context UART checks.
+build --user_kmi_symbol_lists=//private/devices/google/common:additional_kmi_symbol_lists
+
 # Debug configs
 import %workspace%/private/devices/google/common/debug/debug.bazelrc
 
