@@ -288,7 +288,6 @@ static int snd_aoc_pcm_close(struct snd_soc_component *component,
 	struct aoc_alsa_stream *alsa_stream = runtime->private_data;
 	struct aoc_chip *chip;
 	int err;
-	bool mutex_locked = true;
 
 	dev_dbg(component->dev, "name %s substream %pK", rtd->dai_link->name, substream);
 
@@ -316,11 +315,8 @@ static int snd_aoc_pcm_close(struct snd_soc_component *component,
 
 	atomic_set(&alsa_stream->cancel_work_active, 0);
 
-	if (mutex_lock_interruptible(&chip->audio_mutex)) {
-		dev_err(component->dev, "ERR: interrupted while waiting for lock\n");
-		mutex_locked = false;
-		/* b/480740542 don't return to cleanup the resource */
-	}
+	/* ALSA releases the stream even if this callback returns an error. */
+	mutex_lock(&chip->audio_mutex);
 
 	runtime = substream->runtime;
 	alsa_stream = runtime->private_data;
@@ -359,8 +355,7 @@ static int snd_aoc_pcm_close(struct snd_soc_component *component,
 		 */
 		teardown_voipcall(alsa_stream);
 	}
-	if (mutex_locked)
-		mutex_unlock(&chip->audio_mutex);
+	mutex_unlock(&chip->audio_mutex);
 
 	return 0;
 }
