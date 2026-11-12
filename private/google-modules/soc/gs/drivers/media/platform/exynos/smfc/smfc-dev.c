@@ -304,7 +304,7 @@ static int smfc_prepare_hwfc(struct vb2_buffer *vb)
 		if (IS_ERR(dba))
 			return PTR_ERR(dba);
 		dba->dma_map_attrs = DMA_ATTR_PRIVILEGED;
-		sgt = dma_buf_map_attachment(dba, vb->vb2_queue->dma_dir);
+		sgt = dma_buf_map_attachment_unlocked(dba, vb->vb2_queue->dma_dir);
 		if (IS_ERR(sgt)) {
 			dma_buf_detach(dbuf, dba);
 			return PTR_ERR(sgt);
@@ -430,9 +430,9 @@ static void smfc_vb2_buf_cleanup(struct vb2_buffer *vb)
 	for (plane = 0; plane < vb->num_planes; ++plane) {
 		if (!sbuf->info[plane].sgt)
 			continue;
-		dma_buf_unmap_attachment(sbuf->info[plane].dba,
-					 sbuf->info[plane].sgt,
-					 vb->vb2_queue->dma_dir);
+		dma_buf_unmap_attachment_unlocked(sbuf->info[plane].dba,
+						  sbuf->info[plane].sgt,
+						  vb->vb2_queue->dma_dir);
 		dma_buf_detach(sbuf->info[plane].dba->dmabuf,
 			       sbuf->info[plane].dba);
 		sbuf->info[plane].dba = NULL;
