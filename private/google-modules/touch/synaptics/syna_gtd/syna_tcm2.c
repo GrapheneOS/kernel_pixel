@@ -2254,9 +2254,8 @@ static irqreturn_t syna_dev_interrupt_thread(int irq, void *data)
 
 		break;
 	case REPORT_FW_STATUS:
-		/* for 'fw status' ($c2) report,
-		 * report size shall be 2-byte only; the
-		 */
+		if (tcm->event_data.data_length < sizeof(*status))
+			goto exit;
 		status = (struct custom_fw_status *)&tcm->event_data.buf[0];
 		LOGI("Status: moisture:%d noise:%d freq-change:%d, grip:%d, palm:%d, "
 			"fast relax:%d\n",
