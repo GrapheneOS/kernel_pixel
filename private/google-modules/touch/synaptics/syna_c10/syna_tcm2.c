@@ -1692,6 +1692,7 @@ static irqreturn_t syna_dev_interrupt_thread(int irq, void *data)
 {
 	int retval;
 	unsigned char code = 0;
+	unsigned int heatmap_words;
 	bool force_complete_all = false;
 	struct syna_tcm *tcm = data;
 	struct custom_fw_status *status;
@@ -1798,10 +1799,11 @@ static irqreturn_t syna_dev_interrupt_thread(int irq, void *data)
 	/* handling the particular report data */
 	switch (code) {
 	case REPORT_HEAT_MAP:
-		/* for 'heat map' ($c3) report,
-		 * report data has been stored at tcm->event_data.buf;
-		 * while, tcm->event_data.data_length is the size of data
-		 */
+		heatmap_words = tcm->event_data.data_length / sizeof(u16);
+		if (!heatmap_words || tcm->event_data.data_length % sizeof(u16) ||
+		    tcm_dev->rows > heatmap_words ||
+		    tcm_dev->cols > heatmap_words - tcm_dev->rows)
+			goto exit;
 		LOGD("Heat map data received, size:%d\n",
 			tcm->event_data.data_length);
 #if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
@@ -1814,9 +1816,8 @@ static irqreturn_t syna_dev_interrupt_thread(int irq, void *data)
 #endif
 		break;
 	case REPORT_FW_STATUS:
-		/* for 'fw status' ($c2) report,
-		 * report size shall be 2-byte only; the
-		 */
+		if (tcm->event_data.data_length < sizeof(*status))
+			goto exit;
 		status = (struct custom_fw_status *)&tcm->event_data.buf[0];
 		LOGI("Status: moisture:%d noise:%d freq-change:%d, grip:%d, palm:%d\n",
 			status->b0_moisture, status->b1_noise_state,
@@ -2293,10 +2294,11 @@ static void syna_check_finger_status(struct syna_tcm *tcm)
 		LOGI("Poll finger events.");
 		while (ktime_get() < timeout) {
 			msleep(30);
-			syna_tcm_get_event_data(tcm->tcm_dev,
-				&code,
-				&tcm->event_data);
+			retval = syna_tcm_get_event_data(tcm->tcm_dev, &code,
+							 &tcm->event_data);
 			if (code == REPORT_TOUCH) {
+				if (retval < 0 || tcm->event_data.data_length < 6)
+					continue;
 				x = syna_pal_le2_to_uint(&tcm->event_data.buf[1]);
 				y = syna_pal_le2_to_uint(&tcm->event_data.buf[3]);
 				major = tcm->event_data.buf[4];
