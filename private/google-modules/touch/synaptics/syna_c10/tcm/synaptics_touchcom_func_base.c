@@ -458,6 +458,7 @@ int syna_tcm_get_event_data(struct tcm_dev *tcm_dev,
 	/* exit if no buffer provided */
 	if (!data)
 		goto exit;
+	data->data_length = 0;
 
 	/* if gathering a report, copy to the user buffer */
 	if ((*code >= REPORT_IDENTIFY) && (*code != STATUS_INVALID)) {
