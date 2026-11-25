@@ -224,7 +224,7 @@ static void syna_tcm_v2_dispatch_report(struct tcm_dev *tcm_dev)
 	tcm_msg->report_code = tcm_msg->status_report_code;
 
 	if (tcm_msg->payload_length == 0) {
-		tcm_dev->resp_buf.data_length = tcm_msg->payload_length;
+		tcm_dev->report_buf.data_length = 0;
 		ATOMIC_SET(tcm_msg->command_status, CMD_STATE_IDLE);
 		goto exit;
 	}
