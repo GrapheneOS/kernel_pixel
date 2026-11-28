@@ -532,6 +532,14 @@ static int google_pcie_host_init(struct pcie_port *pp)
 	pp->bridge->ops = &google_pcie_ops;
 	pp->bridge->child_ops = &google_child_pcie_ops;
 
+	/*
+	 * The root port and the endpoint share one MSI bitmap, and the bit
+	 * number is the message data. Keep the root port's MSI capability so
+	 * that its vector still takes bit 0 at boot and the endpoint's first
+	 * vector is not given message data 0.
+	 */
+	pp->keep_rp_msi_en = true;
+
 	if (gpcie->link_timeout_ms) {
 		val = dw_pcie_read_dbi(pci, AMBA_LINK_TIMEOUT_OFF, 4);
 		val &= ~LINK_TIMEOUT_PERIOD;
