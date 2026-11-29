@@ -5494,6 +5494,8 @@ skip_sep_request_irq:
 
 	/* The controller configures CLKREQ and L1 substates for its endpoints. */
 	pci->l1ss_support = true;
+	/* Keep vector 0 for port services on links configured for MSI. */
+	pp->keep_rp_msi_en = exynos_pcie->use_msi;
 	/* Endpoints are powered and rescanned by exynos_pcie_rc_poweron(). */
 	pp->use_linkup_irq = true;
 	ret = dw_pcie_host_init(pp);
