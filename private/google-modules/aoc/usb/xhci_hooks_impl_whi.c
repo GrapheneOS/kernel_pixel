@@ -259,10 +259,17 @@ static int usb_audio_offload_init(struct xhci_hcd *xhci)
 
 #else
 
+	/*
+	 * The reserved memory is assigned to the dwc3 device, which outlives
+	 * the xHCI device. Buffers allocated from it can outlive the HCDs
+	 * too, so it stays assigned once a host mode session ends and -EBUSY
+	 * means an earlier session already assigned it.
+	 */
 	ret = of_reserved_mem_device_init(dev);
-	if (ret) {
+	if (ret && ret != -EBUSY) {
 		dev_err(dev, "Could not get reserved memory\n");
 		kfree(offload_data);
+		offload_data = NULL;
 		return ret;
 	}
 
