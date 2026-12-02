@@ -526,6 +526,13 @@ static void kbase_device_firmware_init_worker(struct work_struct *work)
 		kbase_csf_debugfs_init(kbdev);
 		kbase_timeline_io_debugfs_init(kbdev);
 out:
+		/* A failed initialization isn't unwound well enough for another
+		 * attempt to work. Reboot instead of staying up without a
+		 * usable GPU.
+		 */
+		if (ret)
+			panic("mali: firmware initialization failed (%d)", ret);
+
 		kbase_pm_context_idle(kbdev);
 	}
 
