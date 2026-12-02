@@ -526,11 +526,44 @@ static void kbase_device_firmware_init_worker(struct work_struct *work)
 		kbase_csf_debugfs_init(kbdev);
 		kbase_timeline_io_debugfs_init(kbdev);
 out:
+		/* A failed initialization isn't unwound well enough for another
+		 * attempt to work. Reboot instead of staying up without a
+		 * usable GPU.
+		 */
+		if (ret)
+			panic("mali: firmware initialization failed (%d)", ret);
+
 		kbase_pm_context_idle(kbdev);
 	}
 
 	mutex_unlock(&kbdev->fw_load_lock);
 
-	return ret;
+	init_work->ret = ret;
+}
+
+int kbase_device_firmware_init_once(struct kbase_device *kbdev)
+{
+	struct kbase_firmware_init_work init_work = { .kbdev = kbdev };
+	bool firmware_inited;
+
+	mutex_lock(&kbdev->fw_load_lock);
+	firmware_inited = kbdev->csf.firmware_inited;
+	mutex_unlock(&kbdev->fw_load_lock);
+
+	if (firmware_inited)
+		return 0;
+
+	/* Initialize the firmware from a kernel worker instead of the task
+	 * opening the device. The allocations and thread creation it depends
+	 * on fail part of the way through for a task with a fatal signal
+	 * pending. A kernel worker can't have one and the wait for it here
+	 * isn't interruptible.
+	 */
+	INIT_WORK_ONSTACK(&init_work.work, kbase_device_firmware_init_worker);
+	queue_work(system_unbound_wq, &init_work.work);
+	flush_work(&init_work.work);
+	destroy_work_on_stack(&init_work.work);
+
+	return init_work.ret;
 }
 KBASE_EXPORT_TEST_API(kbase_device_firmware_init_once);
