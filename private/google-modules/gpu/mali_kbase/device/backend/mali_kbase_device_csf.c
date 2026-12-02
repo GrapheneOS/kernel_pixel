@@ -488,8 +488,24 @@ static int kbase_csf_firmware_deferred_init(struct kbase_device *kbdev)
 	return err;
 }
 
-int kbase_device_firmware_init_once(struct kbase_device *kbdev)
+/**
+ * struct kbase_firmware_init_work - Request to initialize the firmware
+ *
+ * @work:  Work item running the initialization
+ * @kbdev: Kbase device
+ * @ret:   Result of the initialization
+ */
+struct kbase_firmware_init_work {
+	struct work_struct work;
+	struct kbase_device *kbdev;
+	int ret;
+};
+
+static void kbase_device_firmware_init_worker(struct work_struct *work)
 {
+	struct kbase_firmware_init_work *init_work =
+		container_of(work, struct kbase_firmware_init_work, work);
+	struct kbase_device *kbdev = init_work->kbdev;
 	int ret = 0;
 
 	mutex_lock(&kbdev->fw_load_lock);
