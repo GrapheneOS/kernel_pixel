@@ -387,19 +387,19 @@ int heatmap_probe(struct v4l2_heatmap *v4l2)
 	error = video_register_device(&v4l2->vdev, VFL_TYPE_TOUCH,
 		FIRST_FREE_NODE);
 	if (error)
-		goto err_video_device_release;
+		goto err_release_queue;
 	return 0;
 
-err_video_device_release:
+err_release_queue:
 	mutex_lock(&v4l2->lock);
 	vb2_queue_release(&v4l2->queue);
 	mutex_unlock(&v4l2->lock);
-	video_device_release(&v4l2->vdev);
 
 err_unreg_v4l2:
 	v4l2_device_unregister(&v4l2->device);
 err_free_frame_storage:
-	kfree(v4l2->frame);
+	devm_kfree(v4l2->parent_dev, v4l2->frame);
+	v4l2->frame = NULL;
 err_probe:
 	return error;
 }
