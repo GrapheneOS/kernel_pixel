@@ -433,6 +433,12 @@ struct syna_health_check {
 	s64 longest_duration; /* ms unit */
 };
 
+enum syna_input_mode {
+	SYNA_INPUT_PENDING,
+	SYNA_INPUT_DIRECT_ONLY,
+	SYNA_INPUT_GRID_READY,
+};
+
 /**
  * @brief: context of the synaptics linux-based driver
  *
@@ -475,6 +481,7 @@ struct syna_tcm {
 
 	/* Input device registration */
 	struct input_dev *input_dev;
+	enum syna_input_mode input_mode;
 	struct input_params {
 		unsigned int max_x;
 		unsigned int max_y;

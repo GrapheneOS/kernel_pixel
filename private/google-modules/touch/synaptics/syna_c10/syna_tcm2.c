@@ -363,7 +363,9 @@ static void syna_dev_set_heatmap_mode(struct syna_tcm *tcm, bool en)
  */
 static void syna_dev_restore_feature_setting(struct syna_tcm *tcm, unsigned int delay_ms_resp)
 {
-	syna_dev_set_heatmap_mode(tcm, true);
+	bool direct_only = READ_ONCE(tcm->input_mode) == SYNA_INPUT_DIRECT_ONLY;
+
+	syna_dev_set_heatmap_mode(tcm, !direct_only);
 
 	syna_tcm_set_dynamic_config(tcm->tcm_dev,
 			DC_ENABLE_PALM_REJECTION,
@@ -1693,6 +1695,7 @@ static irqreturn_t syna_dev_interrupt_thread(int irq, void *data)
 	int retval;
 	unsigned char code = 0;
 	unsigned int heatmap_words;
+	enum syna_input_mode input_mode;
 	bool force_complete_all = false;
 	struct syna_tcm *tcm = data;
 	struct custom_fw_status *status;
@@ -1748,6 +1751,17 @@ static irqreturn_t syna_dev_interrupt_thread(int irq, void *data)
 #endif
 	}
 #endif
+	/*
+	 * get_event_data() has handled firmware replies. Acquire the input and
+	 * grid state published by probe or startup reflash before dispatch.
+	 */
+	input_mode = smp_load_acquire(&tcm->input_mode);
+	if (code == REPORT_TOUCH && input_mode == SYNA_INPUT_PENDING)
+		goto exit;
+	if (input_mode != SYNA_INPUT_GRID_READY &&
+	    (code == REPORT_HEAT_MAP || code == tcm->raw_data_report_code))
+		goto exit;
+
 	/* report input event only when receiving a touch report */
 	if (code == REPORT_TOUCH) {
 #if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
@@ -2025,6 +2039,48 @@ static int syna_dev_set_up_app_fw(struct syna_tcm *tcm)
 	return retval;
 }
 
+static int syna_dev_register_grid(struct syna_tcm *tcm)
+{
+	struct tcm_dev *tcm_dev = tcm->tcm_dev;
+	int retval = 0;
+
+	if (!tcm->input_dev || tcm->input_mode == SYNA_INPUT_GRID_READY)
+		return 0;
+
+	/* Application info can also be refreshed through sysfs. */
+	syna_tcm_buf_lock(&tcm_dev->resp_buf);
+	tcm_dev->grid_in_use = true;
+	syna_tcm_buf_unlock(&tcm_dev->resp_buf);
+
+#if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
+	retval = syna_heatmap_alloc_check(tcm);
+	if (retval)
+		return retval;
+#endif
+#if IS_ENABLED(CONFIG_TOUCHSCREEN_HEATMAP)
+	tcm->v4l2.input_dev = tcm->input_dev;
+	tcm->v4l2.width = tcm_dev->rows;
+	tcm->v4l2.height = tcm_dev->cols;
+	retval = heatmap_probe(&tcm->v4l2);
+	if (retval)
+		return retval;
+#endif
+#if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
+	tcm->offload.caps.display_width = tcm_dev->max_x;
+	tcm->offload.caps.display_height = tcm_dev->max_y;
+	tcm->offload.caps.tx_size = tcm_dev->rows;
+	tcm->offload.caps.rx_size = tcm_dev->cols;
+	/*
+	 * Registered last so that no earlier failure has to undo it. Direct
+	 * input also works when the offload device is unavailable.
+	 */
+	touch_offload_init(&tcm->offload);
+#endif
+	/* Publish the initialized input and grid interfaces to the IRQ thread. */
+	smp_store_release(&tcm->input_mode, SYNA_INPUT_GRID_READY);
+	return retval;
+}
+
 /**
  * syna_dev_reflash_startup_work()
  *
@@ -2113,6 +2169,20 @@ static void syna_dev_reflash_startup_work(struct work_struct *work)
 	if (retval < 0) {
 		LOGE("Fail to register input device\n");
 		goto exit;
+	}
+	retval = syna_dev_register_grid(tcm);
+	if (retval) {
+		LOGE("Failed to register sensor grid (%d), using direct touch\n", retval);
+#if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
+		/* Use firmware filtering unless sysfs forced a particular setting. */
+		if (tcm->enable_fw_grip < 2)
+			tcm->enable_fw_grip = 1;
+		if (tcm->enable_fw_palm < 2)
+			tcm->enable_fw_palm = 1;
+#endif
+		/* Publish the input device while keeping grid reports gated. */
+		smp_store_release(&tcm->input_mode, SYNA_INPUT_DIRECT_ONLY);
+		syna_dev_restore_feature_setting(tcm, RESP_IN_ATTN);
 	}
 exit:
 	syna_set_bus_ref(tcm, SYNA_BUS_REF_FW_UPDATE, false);
@@ -2880,6 +2950,14 @@ static int syna_dev_disconnect(struct syna_tcm *tcm)
 		return 0;
 	}
 
+#if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
+	if (!IS_ERR_OR_NULL(tcm->offload.device))
+		touch_offload_cleanup(&tcm->offload);
+#endif
+#if IS_ENABLED(CONFIG_TOUCHSCREEN_HEATMAP)
+	if (tcm->input_mode == SYNA_INPUT_GRID_READY)
+		heatmap_remove(&tcm->v4l2);
+#endif
 	/* unregister input device */
 	syna_dev_release_input_device(tcm);
 
@@ -3137,7 +3215,6 @@ static int syna_dev_probe(struct platform_device *pdev)
 	if (retval < 0) {
 		LOGE("Fail to connect to the device\n");
 		retval = -EPROBE_DEFER;
-		syna_pal_mutex_free(&tcm->tp_event_mutex);
 		goto err_connect;
 	}
 #endif
@@ -3151,17 +3228,10 @@ static int syna_dev_probe(struct platform_device *pdev)
 	tcm->syna_hc.status_event_cnt = 0;
 	tcm->syna_hc.touch_idx_state = 0;
 
-	/* The offload, heatmap and raw buffers are sized from the sensor grid. */
-	tcm_dev->grid_in_use = true;
-
 #if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
 	tcm->offload.caps.touch_offload_major_version = TOUCH_OFFLOAD_INTERFACE_MAJOR_VERSION;
 	tcm->offload.caps.touch_offload_minor_version = TOUCH_OFFLOAD_INTERFACE_MINOR_VERSION;
 	tcm->offload.caps.device_id = tcm->hw_if->offload_id;
-	tcm->offload.caps.display_width = tcm->tcm_dev->max_x;
-	tcm->offload.caps.display_height = tcm->tcm_dev->max_y;
-	tcm->offload.caps.tx_size = tcm->tcm_dev->rows;
-	tcm->offload.caps.rx_size = tcm->tcm_dev->cols;
 
 	tcm->offload.caps.bus_type = BUS_TYPE_SPI;
 	tcm->offload.caps.bus_speed_hz = 10000000;
@@ -3181,30 +3251,14 @@ static int syna_dev_probe(struct platform_device *pdev)
 
 	tcm->offload.hcallback = (void *)tcm;
 	tcm->offload.report_cb = syna_offload_report;
-	touch_offload_init(&tcm->offload);
-
-	if (syna_heatmap_alloc_check(tcm) != 0)
-		goto err_connect;
-
-	tcm->touch_offload_active_coords = 0;
 #endif
 
 #if IS_ENABLED(CONFIG_TOUCHSCREEN_HEATMAP)
-	/*
-	 * Heatmap_probe must be called before irq routine is registered,
-	 * because heatmap_read is called from interrupt context.
-	 */
 	tcm->v4l2.parent_dev = &tcm->pdev->dev;
-	tcm->v4l2.input_dev = tcm->input_dev;
 	tcm->v4l2.read_frame = v4l2_read_frame;
-	tcm->v4l2.width = tcm->tcm_dev->rows;
-	tcm->v4l2.height = tcm->tcm_dev->cols;
 	/* 240 Hz operation */
 	tcm->v4l2.timeperframe.numerator = 1;
 	tcm->v4l2.timeperframe.denominator = 240;
-	retval = heatmap_probe(&tcm->v4l2);
-	if (retval < 0)
-		goto err_heatmap_probe;
 #endif
 
 	/* init motion filter mode */
@@ -3216,6 +3270,10 @@ static int syna_dev_probe(struct platform_device *pdev)
 
 	tcm->touch_report_rate_config = CONFIG_HIGH_REPORT_RATE;
 	INIT_DELAYED_WORK(&tcm->set_report_rate_work, syna_set_report_rate_work);
+
+	retval = syna_dev_register_grid(tcm);
+	if (retval)
+		goto err_request_irq;
 
 	retval = syna_dev_request_irq(tcm);
 	if (retval < 0) {
@@ -3245,7 +3303,6 @@ static int syna_dev_probe(struct platform_device *pdev)
 	retval = syna_cdev_create_sysfs(tcm, pdev);
 	if (retval < 0) {
 		LOGE("Fail to create the device sysfs\n");
-		syna_pal_mutex_free(&tcm->tp_event_mutex);
 		goto err_create_cdev;
 	}
 #endif
@@ -3295,7 +3352,6 @@ static int syna_dev_probe(struct platform_device *pdev)
 
 #ifdef HAS_SYSFS_INTERFACE
 err_create_cdev:
-	syna_tcm_remove_device(tcm->tcm_dev);
 #ifdef STARTUP_REFLASH
 	cancel_delayed_work_sync(&tcm->reflash_work);
 	flush_workqueue(tcm->reflash_workqueue);
@@ -3309,14 +3365,6 @@ err_request_irq:
 #if defined(TCM_CONNECT_IN_PROBE)
 	tcm->dev_disconnect(tcm);
 
-#if IS_ENABLED(CONFIG_TOUCHSCREEN_HEATMAP)
-	heatmap_remove(&tcm->v4l2);
-err_heatmap_probe:
-#endif
-#if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
-	touch_offload_cleanup(&tcm->offload);
-#endif
-
 err_connect:
 #endif
 #if IS_ENABLED(CONFIG_TOUCHSCREEN_TBN)
@@ -3328,6 +3376,7 @@ err_connect:
 	if (tcm->event_wq)
 		destroy_workqueue(tcm->event_wq);
 err_alloc_workqueue:
+	syna_tcm_remove_device(tcm->tcm_dev);
 	syna_tcm_buf_release(&tcm->event_data);
 	syna_pal_mutex_free(&tcm->tp_event_mutex);
 err_allocate_cdev:
@@ -3403,14 +3452,6 @@ static int syna_dev_remove(struct platform_device *pdev)
 		LOGE("Fail to do device disconnection\n");
 
 	cpu_latency_qos_remove_request(&tcm->pm_qos_req);
-
-#if IS_ENABLED(CONFIG_TOUCHSCREEN_OFFLOAD)
-	touch_offload_cleanup(&tcm->offload);
-#endif
-
-#if IS_ENABLED(CONFIG_TOUCHSCREEN_HEATMAP)
-	heatmap_remove(&tcm->v4l2);
-#endif
 
 	if (tcm->raw_data_buffer) {
 		kfree(tcm->raw_data_buffer);
