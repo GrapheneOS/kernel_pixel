@@ -191,6 +191,9 @@ void edgetpu_ikv_deactivate_client(struct edgetpu_ikv *etikv, u32 pasid);
  */
 void edgetpu_ikv_clear_active_clients(struct edgetpu_ikv *etikv);
 
+bool edgetpu_ikv_client_can_send_locked(struct edgetpu_ikv *etikv,
+					struct edgetpu_device_group *group, u32 client_id);
+
 /*
  * Sends a VII command
  *

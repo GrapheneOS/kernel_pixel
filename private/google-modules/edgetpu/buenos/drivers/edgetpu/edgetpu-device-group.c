@@ -948,6 +948,12 @@ int edgetpu_device_group_send_vii_command(struct edgetpu_device_group *group, vo
 		goto unlock_group;
 	}
 
+	if (!edgetpu_ikv_client_can_send_locked(etdev->etikv, group, etdomain->pasid)) {
+		etdev_err(etdev, "Unable to send VII command, device group mailbox is not active");
+		ret = -EINVAL;
+		goto unlock_group;
+	}
+
 	if (atomic_dec_if_positive(&group->rsp_mgr->ikv_credits) < 0) {
 		ret = -EBUSY;
 		goto unlock_group;
