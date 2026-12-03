@@ -1024,9 +1024,10 @@ int syna_tcm_get_app_info(struct tcm_dev *tcm_dev,
 	if (retval < 0) {
 		LOGE("Fail to send command 0x%02x\n",
 			CMD_GET_APPLICATION_INFO);
-		goto exit;
+		return retval;
 	}
 
+	syna_tcm_buf_lock(&tcm_dev->resp_buf);
 	resp_data_len = tcm_dev->resp_buf.data_length;
 	copy_size = min(sizeof(tcm_dev->app_info), resp_data_len);
 
@@ -1087,8 +1088,10 @@ show_info:
 	tcm_dev->max_x = syna_pal_le2_to_uint(info->max_x);
 	tcm_dev->max_y = syna_pal_le2_to_uint(info->max_y);
 
-	tcm_dev->cols = cols;
-	tcm_dev->rows = rows;
+	if (!tcm_dev->grid_in_use) {
+		tcm_dev->cols = cols;
+		tcm_dev->rows = rows;
+	}
 	syna_pal_mem_cpy((unsigned char *)tcm_dev->config_id,
 			MAX_SIZE_CONFIG_ID,
 			info->customer_config_id,
@@ -1107,6 +1110,7 @@ show_info:
 		tcm_dev->rows, tcm_dev->cols);
 
 exit:
+	syna_tcm_buf_unlock(&tcm_dev->resp_buf);
 	return retval;
 }
 
