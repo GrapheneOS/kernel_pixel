@@ -776,10 +776,11 @@ struct edgetpu_vii_command_ioctl {
  */
 #define VII_RESPONSE_CODE_KERNEL_FENCE_TIMEOUT	(VII_RESPONSE_CODE_KERNEL_BASE + 3)
 /*
- * Command has been canceled due to the firmware crash or un-graceful group release.
+ * Command has been canceled due to firmware crash, group release, or mailbox detach.
  *
  * When @code is this value, @retval is a uint64 equal to the fatal error event bitmask
- * (EDGETPU_ERROR_*) which caused the cancellation of the command.
+ * (EDGETPU_ERROR_*) which caused the cancellation of the command, or 0 if canceled due to
+ * group release or mailbox detach.
  */
 #define VII_RESPONSE_CODE_KERNEL_CANCELED	(VII_RESPONSE_CODE_KERNEL_BASE + 4)
 

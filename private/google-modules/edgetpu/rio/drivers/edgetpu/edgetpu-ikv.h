@@ -190,6 +190,23 @@ void edgetpu_ikv_deactivate_client(struct edgetpu_ikv *etikv, u32 pasid);
  */
 void edgetpu_ikv_clear_active_clients(struct edgetpu_ikv *etikv);
 
+/**
+ * edgetpu_ikv_client_can_send_locked() - Checks whether @group may send VII commands as @client_id.
+ * @etikv: The EdgeTPU in-kernel VII context.
+ * @group: The device group submitting the command.
+ * @client_id: The client ID (PASID) stamped on the command.
+ *
+ * Verifies that @group is ready with its mailbox attached, that @client_id is still the PASID of
+ * @group's domain, and that the PASID's VII mailbox is enabled in firmware.
+ *
+ * Caller must hold @group->lock.
+ *
+ * Return: True if @group may send commands as @client_id, false otherwise (e.g. the group is
+ *         errored or disbanded, or the PASID is being or has been released).
+ */
+bool edgetpu_ikv_client_can_send_locked(struct edgetpu_ikv *etikv,
+					struct edgetpu_device_group *group, u32 client_id);
+
 /*
  * Sends a VII command
  *
