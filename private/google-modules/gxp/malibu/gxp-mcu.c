@@ -196,6 +196,11 @@ void gxp_mcu_set_debug_dump_config(struct gxp_mcu_firmware *mcu_fw, struct gcip_
 {
 	struct gxp_mcu_dump_config *dump_config =
 		GXP_MCU_DUMP_CONFIG_OFFSET + mcu_fw->image_buf.virt_addr;
-	dump_config->dump_dev_addr = mem->dma_addr;
-	dump_config->dump_size = mem->size;
+	if (mem) {
+		dump_config->dump_dev_addr = mem->dma_addr;
+		dump_config->dump_size = mem->size;
+	} else {
+		dump_config->dump_dev_addr = 0;
+		dump_config->dump_size = 0;
+	}
 }

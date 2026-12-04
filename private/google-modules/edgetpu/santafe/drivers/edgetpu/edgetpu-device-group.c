@@ -946,6 +946,16 @@ int edgetpu_device_group_send_vii_command(struct edgetpu_device_group *group, vo
 		goto unlock_group;
 	}
 
+	/*
+	 * Reject the command if the mailbox is detached or the PASID's VII mailbox is no longer
+	 * enabled (e.g. while or after the wakelock is released).
+	 */
+	if (!edgetpu_ikv_client_can_send_locked(etdev->etikv, group, etdomain->pasid)) {
+		etdev_err(etdev, "Unable to send VII command, device group mailbox is not active");
+		ret = -EINVAL;
+		goto unlock_group;
+	}
+
 	if (atomic_dec_if_positive(&group->rsp_mgr->ikv_credits) < 0) {
 		ret = -EBUSY;
 		goto unlock_group;
