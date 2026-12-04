@@ -5,8 +5,11 @@
  * Copyright (C) 2023-2025 Google LLC
  */
 
+#include <linux/bits.h>
+#include <linux/compiler.h>
 #include <linux/kthread.h>
 #include <linux/limits.h>
+#include <linux/rwsem.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 
@@ -16,12 +19,14 @@
 #include <iif/iif-dma-fence.h>
 
 #include "edgetpu-config.h"
+#include "edgetpu-device-group.h"
 #include "edgetpu-dt-mailbox-adapter.h"
 #include "edgetpu-ikv-mailbox-ops.h"
 #include "edgetpu-ikv.h"
 #include "edgetpu-iremap-pool.h"
 #include "edgetpu-kci.h"
 #include "edgetpu-mailbox.h"
+#include "edgetpu-mmu.h"
 #include "edgetpu-pm.h"
 #include "edgetpu-sw-watchdog.h"
 #include "edgetpu-vii-litebuf.h"
@@ -291,6 +296,35 @@ void edgetpu_ikv_clear_active_clients(struct edgetpu_ikv *etikv)
 	mutex_unlock(&etikv->enabled_pasids_lock);
 }
 
+/**
+ * edgetpu_ikv_pasid_is_enabled() - Checks whether a PASID's VII mailbox is currently enabled.
+ * @etikv: The EdgeTPU in-kernel VII context.
+ * @pasid: The PASID to check.
+ *
+ * Performs a lockless read of @etikv->enabled_pasids. To ensure the returned status remains
+ * stable across subsequent operations, callers should hold either @etikv->enabled_pasids_lock
+ * or the corresponding edgetpu_device_group->lock (which guards this PASID's activation and
+ * deactivation).
+ *
+ * Return: True if the PASID is enabled, false otherwise.
+ */
+static bool edgetpu_ikv_pasid_is_enabled(struct edgetpu_ikv *etikv, u32 pasid)
+{
+	if (pasid >= EDGETPU_NUM_PASIDS)
+		return false;
+
+	return (READ_ONCE(etikv->enabled_pasids) & BIT(pasid)) != 0;
+}
+
+bool edgetpu_ikv_client_can_send_locked(struct edgetpu_ikv *etikv,
+					struct edgetpu_device_group *group, u32 client_id)
+{
+	struct edgetpu_iommu_domain *etdomain = edgetpu_group_domain_locked(group);
+
+	return edgetpu_group_ready_and_attached(group) && etdomain &&
+	       etdomain->pasid == client_id && edgetpu_ikv_pasid_is_enabled(etikv, client_id);
+}
+
 static void edgetpu_ikv_response_release(struct gcip_mailbox_awaiter *gcip_awaiter)
 {
 	struct edgetpu_ikv_response *ikv_resp =
@@ -523,6 +557,7 @@ static int send_cmd_thread_fn(void *data)
 	int ret, fence_status;
 	u16 resp_code;
 	u64 resp_data;
+	u32 cmd_client_id;
 
 	ret = dma_fence_wait_timeout(args->fence, true, msecs_to_jiffies(VII_IN_FENCE_TIMEOUT_MS));
 	fence_status = dma_fence_get_status(args->fence);
@@ -561,7 +596,19 @@ static int send_cmd_thread_fn(void *data)
 		goto err_send_error_resp;
 	}
 
+	cmd_client_id = edgetpu_vii_command_get_client_id(args->cmd);
+
+	down_read(&group_to_notify->lock);
+	if (!edgetpu_ikv_client_can_send_locked(args->etikv, group_to_notify, cmd_client_id)) {
+		up_read(&group_to_notify->lock);
+		resp_code = VII_RESPONSE_CODE_KERNEL_CANCELED;
+		resp_data = 0;
+		fence_status = -EIO;
+		goto err_send_error_resp;
+	}
+
 	ret = do_send_cmd(args);
+	up_read(&group_to_notify->lock);
 	if (ret) {
 		etdev_err(args->etikv->etdev,
 			  "Failed to send command in fence thread for client_id=%u (ret=%d)",

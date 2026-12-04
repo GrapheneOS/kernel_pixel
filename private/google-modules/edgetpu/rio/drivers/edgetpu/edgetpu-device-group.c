@@ -285,9 +285,9 @@ static void edgetpu_group_clear_pending_commands(struct edgetpu_device_group *gr
 	spin_unlock_irqrestore(&group->pending_cmd_tasks_lock, flags);
 
 	/*
-	 * With @group->lock held for writing and @group->is_clearing_pending_commands set, there
-	 * will be no more additions or deletions from @group->pending_cmd_tasks respectively so it
-	 * can be iterated over without holding @group->pending_cmd_tasks.
+	 * With @group->is_clearing_pending_commands set, there will be no more additions or
+	 * deletions from @group->pending_cmd_tasks respectively so it can be iterated over without
+	 * holding @group->pending_cmd_tasks.
 	 */
 	list_for_each_safe(cur, nxt, &group->pending_cmd_tasks) {
 		pending_task = container_of(cur, struct pending_command_task, list_entry);
@@ -380,19 +380,20 @@ void edgetpu_group_notify(struct edgetpu_device_group *group, uint event_id)
 }
 
 /*
- * Releases all resources the group allocated and mark the group as disbanded.
+ * Releases all resources the group allocated.
+ * @was_active: the flag that indicates whether @group was ready or errored before being disbanded
  *
  * release VII mailboxes, buffer mappings, etc.
  *
- * The lock of group must be held for writing.
+ * The lock of group must be held for writing. The caller must have already marked the group as
+ * disbanded.
  */
-static void edgetpu_device_group_release(struct edgetpu_device_group *group)
+static void edgetpu_device_group_release(struct edgetpu_device_group *group, bool was_active)
 {
 	lockdep_assert_held(&group->lock);
 
 	edgetpu_group_clear_events(group);
-	if (is_ready_or_errored(group)) {
-		edgetpu_group_clear_pending_commands(group);
+	if (was_active) {
 		edgetpu_device_group_kci_deactivate(group);
 		/*
 		 * Mappings and responses cannot be cleared until the device_group has been closed
@@ -405,7 +406,6 @@ static void edgetpu_device_group_release(struct edgetpu_device_group *group)
 	}
 	/* etdomain is freed after group->lock is dropped to avoid deadlock b/348298955. */
 	gcip_dma_fence_manager_destroy(group->gfence_mgr);
-	group->status = EDGETPU_DEVICE_GROUP_DISBANDED;
 }
 
 /*
@@ -495,6 +495,7 @@ void edgetpu_device_group_disband(struct edgetpu_client *client)
 	struct edgetpu_device_group *group;
 	struct edgetpu_iommu_domain *etdomain;
 	struct edgetpu_list_group *l;
+	bool was_active;
 
 	mutex_lock(&client->group_lock);
 	group = client->group;
@@ -510,7 +511,15 @@ void edgetpu_device_group_disband(struct edgetpu_client *client)
 		return;
 	}
 
-	edgetpu_device_group_release(group);
+	was_active = is_ready_or_errored(group);
+	group->status = EDGETPU_DEVICE_GROUP_DISBANDED;
+	up_write(&group->lock);
+
+	if (was_active)
+		edgetpu_group_clear_pending_commands(group);
+
+	down_write(&group->lock);
+	edgetpu_device_group_release(group, was_active);
 	etdomain = group->etdomain;
 	group->etdomain = NULL;
 	up_write(&group->lock);
@@ -1121,6 +1130,16 @@ int edgetpu_device_group_send_vii_command(struct edgetpu_device_group *group, vo
 	etdomain = edgetpu_group_domain_locked(group);
 	if (!etdomain) {
 		etdev_err(etdev, "Unable to send VII command, device group has no domain");
+		ret = -EINVAL;
+		goto unlock_group;
+	}
+
+	/*
+	 * Reject the command if the mailbox is detached or the PASID's VII mailbox is no longer
+	 * enabled (e.g. while or after the wakelock is released).
+	 */
+	if (!edgetpu_ikv_client_can_send_locked(etdev->etikv, group, etdomain->pasid)) {
+		etdev_err(etdev, "Unable to send VII command, device group mailbox is not active");
 		ret = -EINVAL;
 		goto unlock_group;
 	}
