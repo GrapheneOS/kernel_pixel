@@ -182,7 +182,6 @@
 #define TXID_DD_TYPE2					0xA0
 #define IOP_MFG_NUM_MAX					10
 #define INCOMPAT_COUNT					5
-#define IOP_SOC_MAX					90
 
 #define FSK_MISSING_HISTORY_SIZE			20
 #define GOOGLE_WLC_BPP_MISCOMM_POWER			4500
@@ -1067,7 +1066,6 @@ struct google_wlc_data {
 	bool					retail_power_limit;
 	int					chg_stable_type;
 	bool					tx_cloak;
-	bool					non_bpp;
 };
 
 struct google_wlc_bits {

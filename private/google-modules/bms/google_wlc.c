@@ -6969,8 +6969,6 @@ static void google_wlc_mode_change_irq(struct google_wlc_data *charger)
 	case RX_MODE_WPC_BPP:
 		if (charger->feature & WLCF_DREAM_DEFER)
 			google_wlc_set_online(charger);
-		if (mode != RX_MODE_WPC_BPP)
-			charger->non_bpp = true;
 		if (charger->eds_event)
 			google_wlc_uevent(charger, UEVENT_WLC_ON);
 		charger->chip->chip_write_fod(charger, mode);
@@ -6982,8 +6980,6 @@ static void google_wlc_mode_change_irq(struct google_wlc_data *charger)
 	case RX_MODE_WPC_MPP_NPM:
 	case RX_MODE_WPC_MPP_LPM:
 	case RX_MODE_WPC_MPP_HPM:
-		charger->non_bpp = true;
-
 		if (charger->wait_for_mode > 0) {
 			if (charger->wait_for_mode == mode &&
 					!charger->pwrmode_switch_initial_done)
@@ -7104,12 +7100,6 @@ static void google_wlc_check_iop(struct google_wlc_data *charger)
 	const u32 iop_fail_count_max = charger->iop_fail_count_max > 0 ?
 		charger->iop_fail_count_max : GOOGLE_WLC_IOP_FAIL_COUNT_MAX;
 
-	if (charger->last_capacity < 0 || charger->last_capacity > IOP_SOC_MAX ||
-	    !charger->non_bpp) {
-		charger->vrect_count = 0;
-		return;
-	}
-
 	if ((charger->this_vrect - charger->last_vrect) > (GOOGLE_WLC_IOP_FAIL_TIMEOUT_MS / 1000) ||
 	    charger->disable_state != WLC_NOT_DISABLED) {
 		if (charger->vrect_count > 1)
@@ -7201,11 +7191,6 @@ static void google_wlc_irq_handler(struct google_wlc_data *charger,
 	if (int_fields.stat_vout) {
 		mutex_lock(&charger->status_lock);
 		charger->vout_ready = true;
-
-		ret = charger->chip->chip_get_sys_mode(charger, &mode_reg);
-		if (ret == 0 && mode_reg == RX_MODE_WPC_BPP)
-			charger->non_bpp = false;
-
 		if (mode_is_mpp(charger->mode)) {
 			u32 device_id, mfg_id, unique_id, kest;
 			u8 qi_ver;
