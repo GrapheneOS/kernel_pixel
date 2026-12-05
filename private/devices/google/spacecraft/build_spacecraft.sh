@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 
-tools/build_dist.sh spacecraft "$@"
+private/devices/google/common/tools/build_dist.sh spacecraft "$@"
 
 last_exit=$?
 
