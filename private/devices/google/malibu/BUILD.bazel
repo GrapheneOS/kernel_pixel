@@ -285,6 +285,8 @@ device_build(
         intree_module("drivers/hwtracing/coresight/coresight-trbe.ko"),
         intree_module("drivers/hwtracing/stm/stm_core.ko"),
         intree_module("drivers/perf/arm_spe_pmu.ko"),
+        intree_module("net/mac80211/mac80211.ko"),
+        intree_module("net/wireless/cfg80211.ko"),
         intree_module("drivers/spi/spi-loopback-test.ko"),
         intree_module("drivers/watchdog/softdog.ko"),
         "//private/google-modules/aoc:aoc_mbox_full_sdev",

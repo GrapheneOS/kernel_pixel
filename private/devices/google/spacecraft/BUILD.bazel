@@ -54,8 +54,6 @@ device_build(
         "//private/google-modules/radio/mediatek/t900/wwan/tmi3/pcie/customize/adsp:mtk_pcimsg_google",
         "//private/google-modules/radio/mediatek/t900/wwan/tmi3/pcie/customize/google:radio_google",
         "//private/google-modules/uwb/slsi/u100",
-        "//private/google-modules/wlan/linux:cfg80211",
-        "//private/google-modules/wlan/linux:mac80211",
         "//private/google-modules/wlan/wonder",
     ],
     vendor_dlkm_modules_blocklisted = [

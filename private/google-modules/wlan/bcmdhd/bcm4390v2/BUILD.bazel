@@ -55,13 +55,7 @@ ddk_module(
     ] + select({
         "//private/devices/google/common:factory_build": ["-DBCMDHD_FACTORY_BUILD"],
         "//conditions:default": [],
-    }) + select({
-        "//private/devices/google/common:soc_is_malibu": [
-            "-include",
-            "wlan_config.h",
-        ],
-        "//conditions:default": [],
-    }),
+    }) + [],
     includes = [
         ".",
         "include",
@@ -70,13 +64,7 @@ ddk_module(
     deps = [
         ":bcmdhd_headers",
         "//private/google-modules/soc/rdo/pci:google-pcie",
-    ] + select({
-        "//private/devices/google/common:soc_is_malibu": [
-            "//private/google-modules/wlan/linux:cfg80211",
-            "//private/google-modules/wlan/linux:wlan_linux_headers",
-        ],
-        "//conditions:default": [],
-    }) + [
+    ] + [] + [
         "//private/google-modules/wlan/wonder",
     ],
 )
