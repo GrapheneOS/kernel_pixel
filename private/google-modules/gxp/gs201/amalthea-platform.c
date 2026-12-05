@@ -78,7 +78,7 @@ enum gxp_chip_revision gxp_get_chip_revision(struct gxp_dev *gxp)
 }
 
 MODULE_DESCRIPTION("Google GXP platform driver");
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 MODULE_LICENSE("GPL");
 #ifdef GIT_REPO_TAG
 MODULE_INFO(gitinfo, GIT_REPO_TAG);

@@ -1967,7 +1967,7 @@ module_exit(gsa_ipc_driver_exit);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,13,0)
 MODULE_IMPORT_NS("DMA_BUF");
 #else
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 #endif
 
 MODULE_DESCRIPTION("Google GSA IPC platform driver");

@@ -262,7 +262,6 @@ static int t900_gps_dump_probe(struct platform_device *pdev)
 
 	priv->sscd_dev = (struct platform_device){
 		.name            = SUBSYSTEM_NAME,
-		.driver_override = SSCD_NAME,
 		.id              = -1,
 		.dev             = {
 			.platform_data = &priv->sscd_pdata,
@@ -270,7 +269,14 @@ static int t900_gps_dump_probe(struct platform_device *pdev)
 			},
 	};
 
-	platform_device_register(&priv->sscd_dev);
+	device_initialize(&priv->sscd_dev.dev);
+	ret = device_set_driver_override(&priv->sscd_dev.dev, SSCD_NAME);
+	if (!ret)
+		ret = platform_device_add(&priv->sscd_dev);
+	if (ret) {
+		platform_device_put(&priv->sscd_dev);
+		return ret;
+	}
 
 	return 0;
 }
