@@ -34,6 +34,7 @@
   <project name="platform/external/libcap" path="external/libcap" revision="6c0cfcad103ffa9fa0feb570644ac925b7ae944c" upstream="main-kernel-2026" dest-branch="main-kernel-2026" groups="dependencies"/>
   <project name="platform/external/libcap-ng" path="external/libcap-ng" revision="1ee5524f0bfcbbf9c6e4bc7c6aa2181e902f5d79" upstream="main-kernel-2026" dest-branch="main-kernel-2026" groups="dependencies"/>
   <project name="platform/external/lz4" path="external/lz4" revision="1370096b77602666f8e1f2550aaa489b6867939a" upstream="main-kernel-2026" dest-branch="main-kernel-2026" groups="dependencies,ddk"/>
+  <project name="platform/external/nanopb-c" path="external/nanopb-c" revision="0b6804fd624d8e860f888227313de86fdbfef035" upstream="main" dest-branch="main" groups="dependencies"/>
   <project name="platform/external/obstack" path="external/obstack" revision="d4e6bd505ba5868e89d00cf1613f1629e31c15cb" upstream="main-kernel-2026" dest-branch="main-kernel-2026" groups="dependencies,ddk"/>
   <project name="platform/external/pigz" path="external/pigz" revision="9bc9fa17d499ddde88b77820f6d063e16c0cdd42" upstream="main-kernel-2026" dest-branch="main-kernel-2026" groups="dependencies,ddk"/>
   <project name="platform/external/python/absl-py" path="external/python/absl-py" revision="a63f315f9cc96721e6b78e2ca93a562d9ee913a3" upstream="main-kernel-2026" dest-branch="main-kernel-2026" groups="dependencies,ddk-external"/>
