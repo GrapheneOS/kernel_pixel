@@ -2305,7 +2305,8 @@ static int panel_notifier_call(
 	return 0;
 }
 
-static int panel_bridge_attach(struct drm_bridge *bridge, enum drm_bridge_attach_flags flags)
+static int panel_bridge_attach(struct drm_bridge *bridge, struct drm_encoder *encoder,
+			       enum drm_bridge_attach_flags flags)
 {
 	struct goog_touch_interface *gti = bridge->driver_private;
 
@@ -2366,7 +2367,7 @@ static void panel_bridge_atomic_enable_internal(struct drm_bridge *bridge)
 }
 
 static void panel_bridge_atomic_disable(struct drm_bridge *bridge,
-					__always_unused struct drm_bridge_state *old_state)
+					__always_unused struct drm_atomic_state *state)
 {
 	struct goog_touch_interface *gti = bridge->driver_private;
 
@@ -2459,7 +2460,7 @@ static void panel_bridge_mode_set(struct drm_bridge *bridge,
 }
 
 static void panel_bridge_atomic_enable(struct drm_bridge *bridge,
-				       __always_unused struct drm_bridge_state *old_state)
+				       __always_unused struct drm_atomic_state *state)
 {
 	struct goog_touch_interface *gti = bridge->driver_private;
 	struct drm_connector *connector;
@@ -2559,6 +2560,7 @@ static void unregister_panel_bridge(struct drm_bridge *bridge)
 	drm_modeset_lock(&bridge->dev->mode_config.connection_mutex, NULL);
 	list_for_each_entry(node, &bridge->encoder->bridge_chain, chain_node) {
 		if (node == bridge) {
+			drm_atomic_private_obj_fini(&bridge->base);
 			if (bridge->funcs->detach)
 				bridge->funcs->detach(bridge);
 			list_del(&bridge->chain_node);
@@ -2567,6 +2569,7 @@ static void unregister_panel_bridge(struct drm_bridge *bridge)
 	}
 	drm_modeset_unlock(&bridge->dev->mode_config.connection_mutex);
 	bridge->dev = NULL;
+	drm_bridge_put(bridge);
 }
 
 /*-----------------------------------------------------------------------------

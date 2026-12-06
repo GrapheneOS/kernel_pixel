@@ -21,7 +21,6 @@
 #include <net/genetlink.h>
 #include <linux/workqueue.h>
 #include <kernel/sched/sched.h>
-#include <trace/events/power.h>
 
 #include "sched_priv.h"
 
@@ -4187,4 +4186,4 @@ out:
 	return -ENOMEM;
 }
 
-MODULE_IMPORT_NS(IDLE_INJECT);
+MODULE_IMPORT_NS("IDLE_INJECT");

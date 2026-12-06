@@ -13,7 +13,6 @@
 #include <kernel/sched/sched.h>
 #include <kernel/sched/pelt.h>
 #include <linux/moduleparam.h>
-#include <trace/events/power.h>
 #include <trace/hooks/systrace.h>
 #include <uapi/linux/sched/types.h>
 
@@ -151,7 +150,7 @@ static unsigned long capacity_curr_of(int cpu)
 /* Runqueue only has SCHED_IDLE tasks enqueued */
 static int sched_idle_rq(struct rq *rq)
 {
-	return unlikely(rq->nr_running == rq->cfs.idle_h_nr_running &&
+	return unlikely(rq->nr_running == rq->cfs.h_nr_idle &&
 			rq->nr_running);
 }
 
@@ -209,6 +208,8 @@ void set_next_buddy(struct sched_entity *se)
 {
 	for_each_sched_entity(se) {
 		if (SCHED_WARN_ON(!se->on_rq))
+			return;
+		if (se->sched_delayed)
 			return;
 		if (se_is_idle(se))
 			return;
@@ -429,7 +430,7 @@ prio_changed_fair(struct rq *rq, struct task_struct *p, int oldprio)
 	if (!task_on_rq_queued(p))
 		return;
 
-	if (rq->cfs.nr_running == 1)
+	if (rq->cfs.nr_queued == 1)
 		return;
 
 	/*
@@ -437,7 +438,7 @@ prio_changed_fair(struct rq *rq, struct task_struct *p, int oldprio)
 	 * our priority decreased, or if we are not currently running on
 	 * this runqueue and our priority is higher than the current's
 	 */
-	if (task_current(rq, p)) {
+	if (task_current_donor(rq, p)) {
 		if (p->prio > oldprio)
 			resched_curr(rq);
 	} else
@@ -483,14 +484,14 @@ unsigned long cpu_util_cfs(int cpu)
 
 static inline s64 entity_key(struct cfs_rq *cfs_rq, struct sched_entity *se)
 {
-	return (s64)(se->vruntime - cfs_rq->min_vruntime);
+	return (s64)(se->vruntime - cfs_rq->zero_vruntime);
 }
 
 static int vruntime_eligible(struct cfs_rq *cfs_rq, u64 vruntime)
 {
 	struct sched_entity *curr = cfs_rq->curr;
-	s64 avg = cfs_rq->avg_vruntime;
-	long load = cfs_rq->avg_load;
+	s64 avg = cfs_rq->sum_w_vruntime;
+	long load = cfs_rq->sum_weight;
 
 	if (curr && curr->on_rq) {
 		unsigned long weight = scale_load_down(curr->load.weight);
@@ -499,7 +500,7 @@ static int vruntime_eligible(struct cfs_rq *cfs_rq, u64 vruntime)
 		load += weight;
 	}
 
-	return avg >= (s64)(vruntime - cfs_rq->min_vruntime) * load;
+	return avg >= (__int128)(s64)(vruntime - cfs_rq->zero_vruntime) * load;
 }
 
 int entity_eligible(struct cfs_rq *cfs_rq, struct sched_entity *se)
@@ -541,13 +542,13 @@ static inline bool do_preempt_short(struct cfs_rq *cfs_rq,
 
 static inline bool protect_slice(struct sched_entity *se)
 {
-	return se->vlag == se->deadline;
+	return (s64)(se->vruntime - se->vprot) < 0;
 }
 
 static inline void cancel_protect_slice(struct sched_entity *se)
 {
 	if (protect_slice(se))
-		se->vlag = se->deadline + 1;
+		se->vprot = se->vruntime;
 }
 
 /*****************************************************************************/
@@ -766,7 +767,7 @@ static inline void update_vendor_group_util_blocked(u64 now, struct rq *rq)
 	struct sched_avg *sa;
 
 	sa = &vendor_cfs_util[UG_BG][rq->cpu].avg;
-	if ((available_idle_cpu(rq->cpu) || rt_or_dl_task_policy(rq->curr)) &&
+	if ((available_idle_cpu(rq->cpu) || rt_or_dl_task_policy(rq->donor)) &&
 	    (sa->util_avg != 0 || sa->util_sum != 0)) {
 		raw_spin_lock_irqsave(&vendor_cfs_util[UG_BG][rq->cpu].lock, irqflags);
 		if (___update_load_sum(now, sa, 0, 0, 0))
@@ -1571,6 +1572,7 @@ static inline bool group_overutilized(int cpu, struct task_group *tg, unsigned l
 
 	return !fits_capacity(util, group_capacity, cpu);
 }
+
 #endif
 #endif
 
@@ -1596,6 +1598,8 @@ static void prio_changed(struct task_struct *p, int old_prio, int new_prio)
 
 	if (p->sched_class->reweight_task)
 		p->sched_class->reweight_task(rq, p, &lw);
+	else
+		p->se.load = lw;
 
 	if (queued)
 		p->sched_class->enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
@@ -3014,7 +3018,17 @@ void rvh_setscheduler_prio_pixel_mod(void *data, struct task_struct *p)
 
 		if (p->sched_class->reweight_task)
 			p->sched_class->reweight_task(task_rq(p), p, &lw);
+		else
+			p->se.load = lw;
 	}
+}
+
+static bool can_migrate_fair_task(struct rq *rq, struct task_struct *p)
+{
+	return task_on_rq_queued(p) && p->sched_class == &fair_sched_class &&
+		!task_on_cpu(rq, p) && !task_current_donor(rq, p) &&
+		!p->se.sched_delayed && !task_is_blocked(p) &&
+		!is_migration_disabled(p);
 }
 
 static struct task_struct *detach_important_task(struct rq *src_rq, int dst_cpu)
@@ -3028,10 +3042,7 @@ static struct task_struct *detach_important_task(struct rq *src_rq, int dst_cpu)
 		if (!cpumask_test_cpu(dst_cpu, p->cpus_ptr))
 			continue;
 
-		if (task_on_cpu(src_rq, p))
-			continue;
-
-		if (task_current_donor(src_rq, p))
+		if (!can_migrate_fair_task(src_rq, p))
 			continue;
 		/*
 		 * Do not pull tasks in skip mask unless it is ADPF task.
@@ -3119,6 +3130,7 @@ void sched_newidle_balance_pixel_mod(void *data, struct rq *this_rq, struct rq_f
 	 * re-start the picking loop.
 	 */
 	rq_unpin_lock(this_rq, rf);
+	rq_modified_clear(this_rq);
 	raw_spin_rq_unlock(this_rq);
 
 	this_cpu = this_rq->cpu;
@@ -3195,11 +3207,11 @@ void sched_newidle_balance_pixel_mod(void *data, struct rq *this_rq, struct rq_f
 	 * have been enqueued in the meantime. Since we're not going idle,
 	 * pretend we pulled a task.
 	 */
-	if (this_rq->cfs.h_nr_running && !*pulled_task)
+	if (this_rq->cfs.h_nr_queued && !*pulled_task)
 		*pulled_task = 1;
 
-	/* Is there a task of a high priority class? */
-	if (this_rq->nr_running != this_rq->cfs.h_nr_running)
+	/* Restart the pick if a higher-priority class changed while unlocked. */
+	if (rq_modified_above(this_rq, &fair_sched_class))
 		*pulled_task = -1;
 
 	if (*pulled_task)
@@ -3388,7 +3400,7 @@ void rvh_dequeue_task_fair_pixel_mod(void *data, struct rq *rq, struct task_stru
 		int group = get_utilization_group(p, get_vendor_group(p));
 
 		raw_spin_lock_irqsave(&vendor_cfs_util[group][rq->cpu].lock, irqflags);
-		if (!rq->cfs.h_nr_running)
+		if (!rq->cfs.h_nr_queued)
 			vendor_cfs_util[group][rq->cpu].util_est = 0;
 		else
 			lsub_positive(&vendor_cfs_util[group][rq->cpu].util_est,
@@ -3610,6 +3622,9 @@ static inline bool is_latency_overloaded(struct task_struct *p, struct rq *rq)
 
 static inline bool sched_energy_push_task(struct task_struct *p, struct rq *rq)
 {
+	if (p->se.sched_delayed || task_is_blocked(p))
+		return false;
+
 	if (p->nr_cpus_allowed == 1)
 		return false;
 
@@ -3730,7 +3745,7 @@ static bool push_fair_task(struct rq *rq)
 	if (!next_task)
 		return false;
 
-	if (is_migration_disabled(next_task))
+	if (!can_migrate_fair_task(rq, next_task))
 		return true;
 
 	/*
@@ -3754,21 +3769,22 @@ static bool push_fair_task(struct rq *rq)
 
 	new_rq = cpu_rq(new_cpu);
 
-	if (double_lock_balance(rq, new_rq)) {
-		/* The task has already migrated in between */
-		if (task_cpu(next_task) != rq->cpu) {
-			double_unlock_balance(rq, new_rq);
-			goto out;
-		}
-
-		deactivate_task(rq, next_task, 0);
-		set_task_cpu(next_task, new_cpu);
-		activate_task(new_rq, next_task, 0);
-
-		resched_curr(new_rq);
-
+	double_lock_balance(rq, new_rq);
+	/* The source lock may have been dropped while locking the destination. */
+	if (task_cpu(next_task) != rq->cpu ||
+	    !can_migrate_fair_task(rq, next_task) ||
+	    !cpu_active(new_cpu) || !cpumask_test_cpu(new_cpu, next_task->cpus_ptr)) {
 		double_unlock_balance(rq, new_rq);
+		goto out;
 	}
+
+	deactivate_task(rq, next_task, 0);
+	set_task_cpu(next_task, new_cpu);
+	activate_task(new_rq, next_task, 0);
+
+	resched_curr(new_rq);
+
+	double_unlock_balance(rq, new_rq);
 
 out:
 	put_task_struct(next_task);

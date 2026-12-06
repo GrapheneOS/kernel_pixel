@@ -13,6 +13,11 @@ package(
     ],
 )
 
+exports_files(
+    ["disable_slab_canary_defconfig"],
+    visibility = ["//visibility:public"],
+)
+
 checkpatch(
     name = "checkpatch",
     checkpatch_pl = "//common:scripts/checkpatch.pl",
@@ -91,7 +96,6 @@ device_build(
         "//private/google-modules/soc/gs/drivers/soc/google/acpm:kconfig",
         "//private/google-modules/soc/gs/drivers/soc/google/boot_control:kconfig",
         "//private/google-modules/soc/gs/drivers/soc/google/debug:kconfig",
-        "//private/google-modules/soc/gs/drivers/soc/google/gcma:kconfig",
         "//private/google-modules/soc/gs/drivers/soc/google/gnssif_spi:kconfig",
         "//private/google-modules/soc/gs/drivers/soc/google/gsa:gsa.kconfig",
         "//private/google-modules/soc/gs/drivers/soc/google/pa_kill:kconfig",
@@ -191,6 +195,7 @@ device_build(
         "//private/google-modules/soc/gs/drivers/misc/sscoredump:sscoredump_kunit_test",
         "//private/google-modules/soc/gs/drivers/soc/google/gsa:gsa_core_kunit_test",
         "//private/google-modules/soc/gs/drivers/usb/role-sw:google-role-sw-kunit",
+        "//private/google-modules/soc/rdo/drivers/perf:google_gem_test_module",
         "//private/google-modules/soc/rdo/drivers/soc/google/vdu:google-vdu-test",
     ],
     # TODO: b/447013182 - Remove unused modules.
@@ -232,13 +237,13 @@ device_build(
         gki_module("drivers/usb/class/cdc-acm.ko"),
         gki_module("drivers/usb/serial/ftdi_sio.ko"),
         gki_module("drivers/usb/serial/usbserial.ko"),
-        gki_module("drivers/virt/halla/exynos-hvm.ko"),
         gki_module("drivers/virtio/virtio_balloon.ko"),
         gki_module("drivers/virtio/virtio_pci.ko"),
         gki_module("drivers/virtio/virtio_pci_legacy_dev.ko"),
         gki_module("drivers/virtio/virtio_pci_modern_dev.ko"),
         gki_module("fs/netfs/netfs.ko"),
         gki_module("kernel/kheaders.ko"),
+        gki_module("lib/crc/crc-ccitt.ko"),
         gki_module("lib/crypto/libarc4.ko"),
         gki_module("mm/zsmalloc.ko"),
         gki_module("net/6lowpan/6lowpan.ko"),
@@ -263,8 +268,6 @@ device_build(
         gki_module("net/mac802154/mac802154.ko"),
         gki_module("net/nfc/nfc.ko"),
         gki_module("net/rfkill/rfkill.ko"),
-        gki_module("net/tipc/tipc.ko"),
-        gki_module("net/tipc/tipc_diag.ko"),
         gki_module("net/vmw_vsock/vmw_vsock_virtio_transport.ko"),
     ],
     system_dlkm_modules_blocklisted = [
@@ -363,7 +366,6 @@ device_build(
         "//private/google-modules/misc/sscoredump:sscoredump_test",
         "//private/google-modules/soc/gs/drivers/iommu:iommu_map_benchmark",
         "//private/google-modules/soc/rdo/drivers/irqchip:irq-gia-google-test",
-        "//private/google-modules/soc/rdo/drivers/perf:google_gem_test_module",
         "//private/google-modules/soc/rdo/drivers/soc/google:goog-mba-ebu-iface",
         "//private/google-modules/soc/rdo/ebu:ebu-google",
         "//private/google-modules/trusty:trusty-test",
@@ -465,7 +467,6 @@ device_build(
         "//private/google-modules/soc/gs/drivers/soc/google/debug:bookerci",
         "//private/google-modules/soc/gs/drivers/soc/google/debug:pixel-debug-test",
         "//private/google-modules/soc/gs/drivers/soc/google/eh",
-        "//private/google-modules/soc/gs/drivers/soc/google/gcma",
         "//private/google-modules/soc/gs/drivers/soc/google/gsa:gsa_gsc",
         "//private/google-modules/soc/gs/drivers/soc/google/gsa:gsa_ko",
         "//private/google-modules/soc/gs/drivers/soc/google/gsa:tzprot",

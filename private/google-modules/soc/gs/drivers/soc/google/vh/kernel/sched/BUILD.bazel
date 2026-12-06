@@ -55,6 +55,7 @@ ddk_module(
         "//private/google-modules/perf/core/gs_domain_idle:headers",
         "//private/google-modules/perf/core/lat_govs:gs_governor_dsulat",
         "//private/google-modules/perf/core/lat_govs:gs_governor_memlat",
+        "//private/google-modules/soc/gs/drivers/soc/google/vh/kernel:systrace",
         "//private/google-modules/soc/gs:headers",
         "//private/google-modules/soc/gs/drivers/devfreq/google:governor_memlat_header",
         "//private/google-modules/soc/gs/drivers/soc/google/vh:headers",
@@ -121,6 +122,7 @@ ddk_module(
         "CONFIG_VH_PREEMPTIRQ_TRACEPOINTS": {
             True: [
                 "init_preemptirq_long.c",
+                "preemptirq_long_internal.h",
                 "preemptirq_long.c",
             ],
         },

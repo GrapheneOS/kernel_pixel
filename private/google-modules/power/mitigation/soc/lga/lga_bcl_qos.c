@@ -6,6 +6,7 @@
  *
  */
 
+#include "../soc_defs.h"
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>
 #include <linux/list.h>
@@ -20,6 +21,7 @@
 #include <linux/platform_device.h>
 #include <linux/pm_qos.h>
 #include <perf/core/google_pm_qos.h>
+#include <trace/events/pixel_clock.h>
 #include "bcl.h"
 #include "soc/soc_defs.h"
 #define CREATE_TRACE_POINTS

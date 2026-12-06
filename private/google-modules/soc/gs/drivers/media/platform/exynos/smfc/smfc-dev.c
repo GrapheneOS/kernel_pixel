@@ -97,7 +97,7 @@ static irqreturn_t exynos_smfc_irq_handler(int irq, void *priv)
 
 	suspending = !!(smfc->flags & SMFC_DEV_SUSPENDING);
 	if (!!(smfc->flags & SMFC_DEV_OTF_EMUMODE))
-		del_timer(&smfc->timer);
+		timer_delete(&smfc->timer);
 	smfc->flags &= ~(SMFC_DEV_RUNNING | SMFC_DEV_OTF_EMUMODE);
 
 	spin_unlock(&smfc->flag_lock);
@@ -161,7 +161,7 @@ static irqreturn_t exynos_smfc_irq_handler(int irq, void *priv)
 
 static void smfc_timedout_handler(struct timer_list *arg)
 {
-	struct smfc_dev *smfc = from_timer(smfc, arg, timer);
+	struct smfc_dev *smfc = timer_container_of(smfc, arg, timer);
 	struct smfc_ctx *ctx;
 	unsigned long flags;
 	bool suspending;
@@ -1191,5 +1191,5 @@ MODULE_SOFTDEP("pre: exynos_devfreq");
 
 MODULE_AUTHOR("Cho KyongHo <pullip.cho@samsung.com>");
 MODULE_DESCRIPTION("Exynos Still MFC(JPEG) V4L2 Driver");
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");
 MODULE_LICENSE("GPL");

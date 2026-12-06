@@ -187,6 +187,9 @@ static char boot_mode_string[64];
 module_param_string(mode, boot_mode_string, sizeof(boot_mode_string), 0440);
 MODULE_PARM_DESC(mode, "Android bootmode");
 
+static bool modparam_disable_cc_toggling_by_default;
+module_param_named(disable_cc_toggling_by_default, modparam_disable_cc_toggling_by_default, bool, 0444);
+
 static u32 partner_src_caps[PDO_MAX_OBJECTS];
 static unsigned int nr_partner_src_caps;
 static bool limit_src_cap_enable;
@@ -314,18 +317,9 @@ static ssize_t cc_toggle_enable_show(struct device *dev, struct device_attribute
 	return scnprintf(buf, PAGE_SIZE, "%d\n", chip->toggle_disable_status ? 0 : 1);
 };
 
-static ssize_t cc_toggle_enable_store(struct device *dev, struct device_attribute *attr,
-				      const char *buf, size_t count)
+static int cc_toggle_enable_set(struct max77759_plat *chip, int val)
 {
-	struct max77759_plat *chip = max777x9_get_drvdata(dev);
-	int val, ret;
-
-	__pm_stay_awake(chip->cc_toggle_ws);
-
-	if (kstrtoint(buf, 10, &val) < 0) {
-		__pm_relax(chip->cc_toggle_ws);
-		return -EINVAL;
-	}
+	int ret;
 
 	logbuffer_logk(chip->log, LOGLEVEL_INFO, "Requesting CC toggle, cc state: curr=%s next=%s",
 		       !chip->toggle_disable_status ? "on" : "off", val ? "on" : "off");
@@ -336,10 +330,73 @@ static ssize_t cc_toggle_enable_store(struct device *dev, struct device_attribut
 	if (ret < 0)
 		dev_err(chip->dev, "Cannot set TOGGLE DISABLE=%d (%d)", val, ret);
 
+	return ret;
+}
+
+static ssize_t cc_toggle_enable_store(struct device *dev, struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	struct max77759_plat *chip = max777x9_get_drvdata(dev);
+	int val;
+
+	__pm_stay_awake(chip->cc_toggle_ws);
+
+	if (kstrtoint(buf, 10, &val) < 0) {
+		__pm_relax(chip->cc_toggle_ws);
+		return -EINVAL;
+	}
+
+	cc_toggle_enable_set(chip, val);
+
 	__pm_relax(chip->cc_toggle_ws);
+
 	return count;
 }
 static DEVICE_ATTR_RW(cc_toggle_enable);
+
+static ssize_t data_path_enable_show(struct device *dev, struct device_attribute *attr,
+				     char *buf)
+{
+	struct max77759_plat *chip = i2c_get_clientdata(to_i2c_client(dev));
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chip->data_path_enabled);
+};
+
+// There are three supported commands:
+// 0: disable data path immediately if it's currently enabled, prevent re-enabling data path; ignore alt modes on
+// subsequent connections
+// -1: prevent enabling data path on subsequent connections, but don't disable data path if it's currently enabled;
+// ignore alt modes on subsequent connections
+// 1: enable data path immediately if port is currently connected and data path is disabled, allow enabling data path on
+// subsequent connections; do not ignore alt modes on subsequent connections
+static ssize_t data_path_enable_store(struct device *dev, struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	struct max77759_plat *chip;
+	int val;
+
+	if (kstrtoint(buf, 10, &val) < 0)
+		return -EINVAL;
+
+	chip = i2c_get_clientdata(to_i2c_client(dev));
+
+	mutex_lock(&chip->data_path_lock);
+	chip->data_path_enabled = val > 0 ? 1 : 0;
+
+#define DO_NOT_IGNORE_ALT_MODES (UINT_MAX - 1)
+#define IGNORE_ALT_MODES (UINT_MAX)
+	// tcpm_update_sink_capabilities is reused to avoid changing ABI
+	tcpm_update_sink_capabilities(chip->port, NULL, chip->data_path_enabled ? DO_NOT_IGNORE_ALT_MODES : IGNORE_ALT_MODES, 0);
+
+	if (val != -1) {
+		// function name is misleading, it disables data path too when necessary
+		enable_data_path_locked(chip);
+	}
+
+	mutex_unlock(&chip->data_path_lock);
+	return count;
+}
+static DEVICE_ATTR_RW(data_path_enable);
 
 static ssize_t non_compliant_reasons_show(struct device *dev, struct device_attribute *attr,
 					  char *buf)
@@ -661,6 +718,7 @@ static struct device_attribute *max77759_device_attrs[] = {
 	&dev_attr_contaminant_detection,
 	&dev_attr_contaminant_detection_status,
 	&dev_attr_cc_toggle_enable,
+	&dev_attr_data_path_enable,
 	&dev_attr_non_compliant_reasons,
 	&dev_attr_usb_limit_sink_enable,
 	&dev_attr_usb_limit_sink_current,
@@ -712,7 +770,7 @@ static int ext_bst_en_gpio_get(struct gpio_chip *gpio, unsigned int offset)
 	return val & EXT_BST_EN;
 }
 
-static void ext_bst_en_gpio_set(struct gpio_chip *gpio, unsigned int offset, int value)
+static int ext_bst_en_gpio_set(struct gpio_chip *gpio, unsigned int offset, int value)
 {
 	struct max77759_plat *chip = gpiochip_get_data(gpio);
 	struct regmap *regmap = chip->data.regmap;
@@ -742,6 +800,7 @@ static void ext_bst_en_gpio_set(struct gpio_chip *gpio, unsigned int offset, int
 
 		ovp_operation(chip, OVP_ON);
 	}
+	return ret;
 }
 
 static int ext_bst_en_gpio_init(struct max77759_plat *chip)
@@ -1134,6 +1193,11 @@ void enable_data_path_locked(struct max77759_plat *chip)
 	enable_data = ((chip->pd_data_capable || chip->no_bc_12 || chip->bc12_data_capable ||
 		       chip->debug_acc_connected) && !chip->bc12_running) ||
 		       chip->data_role == TYPEC_HOST;
+
+	if (!chip->data_path_enabled) {
+		LOG(LOG_LVL_DEBUG, chip->log, "%s: data_path_enabled is false, orig enable_data: %i", __func__, enable_data);
+		enable_data = false;
+	}
 
 	logbuffer_logk(chip->log, LOGLEVEL_INFO,
 		       "pd_data_capable:%u no_bc_12:%u bc12_data_capable:%u attached:%u debug_acc:%u bc12_running:%u data_active:%u",
@@ -3309,7 +3373,7 @@ static void reenable_auto_ultra_low_power_mode_work_item(struct kthread_work *wo
 	max777x9_disable_auto_ultra_low_power_mode(chip, false);
 }
 
-static enum alarmtimer_restart reenable_auto_ultra_low_power_mode_alarm_handler(struct alarm *alarm,
+static void reenable_auto_ultra_low_power_mode_alarm_handler(struct alarm *alarm,
 										ktime_t time)
 {
 	struct max77759_plat *chip = container_of(alarm, struct max77759_plat,
@@ -3325,7 +3389,7 @@ static enum alarmtimer_restart reenable_auto_ultra_low_power_mode_alarm_handler(
 	pm_wakeup_event(chip->dev, PD_ACTIVITY_TIMEOUT_MS);
 
 exit:
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void max_tcpci_check_contaminant(struct google_shim_tcpci *tcpci,
@@ -3620,7 +3684,7 @@ static void aicl_check_alarm_work_item(struct kthread_work *work)
 		update_compliance_warnings(chip, COMPLIANCE_WARNING_INPUT_POWER_LIMITED, true);
 }
 
-static enum alarmtimer_restart aicl_check_alarm_handler(struct alarm *alarm, ktime_t time)
+static void aicl_check_alarm_handler(struct alarm *alarm, ktime_t time)
 {
 	struct max77759_plat *chip = container_of(alarm, struct max77759_plat, aicl_check_alarm);
 
@@ -3628,7 +3692,6 @@ static enum alarmtimer_restart aicl_check_alarm_handler(struct alarm *alarm, kti
 	kthread_queue_work(chip->wq, &chip->aicl_check_alarm_work);
 	pm_wakeup_event(chip->dev, AICL_CHECK_MS);
 
-	return ALARMTIMER_NORESTART;
 }
 
 static int max77759_aicl_active_cb(struct gvotable_election *el, const char *reason, void *value)
@@ -3988,19 +4051,19 @@ int max77759_register(struct max777x9_desc *desc, enable_otg_direct client_otg_c
 		chip->frs = true;
 	}
 
-	chip->wq = kthread_create_worker(0, "wq-tcpm-tcpc");
+	chip->wq = kthread_run_worker(0, "wq-tcpm-tcpc");
 	if (IS_ERR_OR_NULL(chip->wq)) {
 		ret = PTR_ERR(chip->wq);
 		goto teardown_data;
 	}
 
-	chip->dp_notification_wq = kthread_create_worker(0, "wq-tcpc-dp-notification");
+	chip->dp_notification_wq = kthread_run_worker(0, "wq-tcpc-dp-notification");
 	if (IS_ERR_OR_NULL(chip->dp_notification_wq)) {
 		ret = PTR_ERR(chip->dp_notification_wq);
 		goto destroy_worker;
 	}
 	if (of_property_read_bool(dn, "bcl-usb-voting")) {
-		chip->bcl_usb_wq = kthread_create_worker(0, "wq-bcl-usb");
+		chip->bcl_usb_wq = kthread_run_worker(0, "wq-bcl-usb");
 		if (IS_ERR_OR_NULL(chip->bcl_usb_wq)) {
 			ret = PTR_ERR(chip->bcl_usb_wq);
 			goto destroy_dp_worker;
@@ -4074,6 +4137,11 @@ int max77759_register(struct max777x9_desc *desc, enable_otg_direct client_otg_c
 	if (!of_property_read_u32(dn, "ext-bst-ovp-clear-mv", &chip->ext_bst_ovp_clear_mv))
 		LOG(LOG_LVL_DEBUG, chip->log, "ext_bst_ovp_clear_mv set to %u",
 		    chip->ext_bst_ovp_clear_mv);
+
+	if (modparam_disable_cc_toggling_by_default)
+		cc_toggle_enable_set(chip, 0);
+
+	chip->data_path_enabled = true;
 
 	for (i = 0; max77759_device_attrs[i]; i++) {
 		ret = device_create_file(dev, max77759_device_attrs[i]);

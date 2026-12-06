@@ -576,6 +576,57 @@ exit:
 	return ret;
 }
 
+/*
+ * Since "mailbox: Fix NULL message support in mbox_send_message()" a NULL
+ * message occupies the channel until the controller reports TX done. The
+ * remote ends of the doorbell-style users (AoC, the doorbell interface) never
+ * acknowledge those, so the first one would block the channel forever.
+ * Complete NULL messages right after they are sent, as the core effectively
+ * did before that change. mbox_chan_txdone() cannot be called from
+ * send_data(), which runs under the channel lock, so defer it to irq_work.
+ */
+static void goog_mba_ctrl_null_txdone(struct irq_work *work)
+{
+	struct goog_mba_ctrl_info *mbox_info =
+		container_of(work, struct goog_mba_ctrl_info, null_txdone_work);
+	int mode, idx;
+
+	for (mode = 0; mode < MBOX_CTRL_MODE_MAX; mode++) {
+		struct mbox_controller *mbox = mbox_info->mboxes[mode];
+
+		if (IS_ERR_OR_NULL(mbox))
+			continue;
+		for (idx = 0; idx < mbox->num_chans && idx < GOOG_MBA_NULL_TXDONE_CHANS; idx++) {
+			if (test_and_clear_bit(idx, mbox_info->null_txdone[mode]))
+				mbox_chan_txdone(&mbox->chans[idx], 0);
+		}
+	}
+}
+
+static void goog_mba_ctrl_null_txdone_sync(void *data)
+{
+	struct goog_mba_ctrl_info *mbox_info = data;
+
+	irq_work_sync(&mbox_info->null_txdone_work);
+}
+
+static void goog_mba_ctrl_queue_null_txdone(struct goog_mba_ctrl_info *mbox_info,
+					    struct mbox_chan *chan)
+{
+	int mode;
+	long idx = chan - chan->mbox->chans;
+
+	if (idx < 0 || idx >= GOOG_MBA_NULL_TXDONE_CHANS)
+		return;
+	for (mode = 0; mode < MBOX_CTRL_MODE_MAX; mode++) {
+		if (mbox_info->mboxes[mode] == chan->mbox) {
+			set_bit(idx, mbox_info->null_txdone[mode]);
+			irq_work_queue(&mbox_info->null_txdone_work);
+			return;
+		}
+	}
+}
+
 static int goog_mba_ctrl_send_data(struct mbox_chan *chan, void *data)
 {
 	struct goog_mba_ctrl_info *mbox_info = dev_get_drvdata(chan->mbox->dev);
@@ -587,6 +638,9 @@ static int goog_mba_ctrl_send_data(struct mbox_chan *chan, void *data)
 		ret = goog_mba_ctrl_trigger_doorbell(mbox_info, chan);
 	else
 		ret = goog_mba_ctrl_send_data_nq(mbox_info, data);
+
+	if (!ret && !data)
+		goog_mba_ctrl_queue_null_txdone(mbox_info, chan);
 
 	return ret;
 }
@@ -808,6 +862,10 @@ static int goog_mba_ctrl_probe(struct platform_device *pdev)
 	mbox_info = devm_kzalloc(dev, sizeof(*mbox_info), GFP_KERNEL);
 	if (!mbox_info)
 		return -ENOMEM;
+	init_irq_work(&mbox_info->null_txdone_work, goog_mba_ctrl_null_txdone);
+	ret = devm_add_action_or_reset(dev, goog_mba_ctrl_null_txdone_sync, mbox_info);
+	if (ret)
+		return ret;
 
 	mbox_info->dev = dev;
 	spin_lock_init(&mbox_info->lock);

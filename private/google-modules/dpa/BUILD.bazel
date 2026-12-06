@@ -99,7 +99,7 @@ copy_files(
 copy_files(
     name = "nanopb_sources",
     srcs = [
-        "@nanopb-c//:sources",
+        "//private/google-modules/noa/nanopb:sources",
     ],
     prefix = "nanopb",
 )
@@ -107,7 +107,7 @@ copy_files(
 copy_files(
     name = "nanopb_headers",
     srcs = [
-        "@nanopb-c//:headers",
+        "//private/google-modules/noa/nanopb:headers",
     ],
     prefix = "nanopb",
 )

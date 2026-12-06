@@ -1005,12 +1005,11 @@ void apply_sdp_enum_failure_wa(void *usb_psy)
 }
 EXPORT_SYMBOL_GPL(apply_sdp_enum_failure_wa);
 
-static enum alarmtimer_restart sdp_timeout_alarm_cb(struct alarm *alarm, ktime_t now)
+static void sdp_timeout_alarm_cb(struct alarm *alarm, ktime_t now)
 {
 	struct usb_psy_data *usb = container_of(alarm, struct usb_psy_data, sdp_timeout_alarm);
 
 	apply_sdp_enum_failure_wa(usb);
-	return ALARMTIMER_NORESTART;
 }
 
 void *usb_psy_setup(struct device *dev, struct logbuffer *log,
@@ -1035,6 +1034,10 @@ void *usb_psy_setup(struct device *dev, struct logbuffer *log,
 	if (!usb)
 		return ERR_PTR(-ENOMEM);
 
+	retval = devm_mutex_init(dev, &usb->lock);
+	if (retval < 0)
+		return ERR_PTR(retval);
+
 	usb->dev = dev;
 	usb->log = log;
 	usb->psy_ops = ops;
@@ -1043,7 +1046,7 @@ void *usb_psy_setup(struct device *dev, struct logbuffer *log,
 	usb->update_sdp_enum_timeout = false;
 	usb->disable_sdp_enum_timeout = false;
 
-	usb->usb_type_wq = kthread_create_worker(0, "wq-tcpm-usb-psy-usb-type");
+	usb->usb_type_wq = kthread_run_worker(0, "wq-tcpm-usb-psy-usb-type");
 	if (IS_ERR_OR_NULL(usb->usb_type_wq)) {
 		dev_err(dev, "wq-tcpm-usb-psy-usb-type failed to create\n");
 		return usb->usb_type_wq;
@@ -1071,14 +1074,23 @@ void *usb_psy_setup(struct device *dev, struct logbuffer *log,
 
 	usb->main_chg_psy_name = (char *)of_get_property(dn, "main-chg-psy-name", NULL);
 
+	retval = device_add_groups(dev, usb_psy_sysfs_groups);
+	if (retval < 0) {
+		logbuffer_logk(usb->log, LOGLEVEL_INFO,
+			       "usb_psy: Unable to create sysfs attr groups, ret=%d",
+			       retval);
+		ret = ERR_PTR(retval);
+		goto chg_psy_put;
+	}
+
 	usb->input_voltage_limit = 9000000; /* 9V */
 	usb_cfg.drv_data = usb;
-	usb_cfg.of_node =  dev->of_node;
+	usb_cfg.fwnode = dev_fwnode(dev);
 	usb->usb_psy = power_supply_register(dev, &usb_psy_desc, &usb_cfg);
 	if (IS_ERR(usb->usb_psy)) {
 		dev_err(dev, "usb: Power supply register failed");
 		ret = usb->usb_psy;
-		goto chg_psy_put;
+		goto remove_groups;
 	}
 	usb->usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
 
@@ -1147,7 +1159,7 @@ void *usb_psy_setup(struct device *dev, struct logbuffer *log,
 	gvotable_set_vote2str(usb->dead_battery_el, gvotable_v2s_uint);
 	gvotable_set_default(usb->dead_battery_el, (void *)1);
 
-	usb->wq = kthread_create_worker(0, "wq-tcpm-usb-psy");
+	usb->wq = kthread_run_worker(0, "wq-tcpm-usb-psy");
 	if (IS_ERR_OR_NULL(usb->wq)) {
 		ret = usb->wq;
 		goto unreg_dead_battery_el;
@@ -1159,16 +1171,6 @@ void *usb_psy_setup(struct device *dev, struct logbuffer *log,
 
 	/* vote default value after icl_work is initialized */
 	gvotable_use_default(usb->dead_battery_el, true);
-
-	devm_mutex_init(dev, &usb->lock);
-	retval = device_add_groups(dev, usb_psy_sysfs_groups);
-	if (retval < 0) {
-		logbuffer_logk(usb->log, LOGLEVEL_INFO,
-			       "usb_psy: Unable to create sysfs attr groups, ret=%d",
-			       retval);
-		ret = ERR_PTR(retval);
-		goto unreg_dead_battery_el;
-	}
 
 	return usb;
 
@@ -1185,6 +1187,8 @@ usb_psy_unreg:
 		power_supply_put(usb->main_chg_psy);
 	if (!IS_ERR_OR_NULL(usb->usb_psy))
 		power_supply_unregister(usb->usb_psy);
+remove_groups:
+	device_remove_groups(dev, usb_psy_sysfs_groups);
 chg_psy_put:
 	if (!IS_ERR_OR_NULL(usb->chg_psy))
 		power_supply_put(usb->chg_psy);

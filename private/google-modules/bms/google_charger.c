@@ -477,7 +477,7 @@ static void reschedule_chg_work(struct chg_drv *chg_drv)
 	pr_debug("%s: rescheduling\n", __func__);
 }
 
-static enum alarmtimer_restart
+static void
 google_chg_alarm_handler(struct alarm *alarm, ktime_t time)
 {
 	struct chg_drv *chg_drv =
@@ -487,7 +487,7 @@ google_chg_alarm_handler(struct alarm *alarm, ktime_t time)
 
 	reschedule_chg_work(chg_drv);
 
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void chg_psy_work(struct work_struct *work)
@@ -607,12 +607,24 @@ static char *psy_usb_type_str[] = {
 	[POWER_SUPPLY_USB_TYPE_PD] = "USB_PD",
 	[POWER_SUPPLY_USB_TYPE_PD_DRP] = "USB_PD_DRP",
 	[POWER_SUPPLY_USB_TYPE_PD_PPS] = "PPS",
+	[POWER_SUPPLY_USB_TYPE_PD_SPR_AVS] = "PD_SPR_AVS",
+	[POWER_SUPPLY_USB_TYPE_PD_PPS_SPR_AVS] = "PD_PPS_SPR_AVS",
 	[POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID] = "BrickID",
 };
 
 static char *psy_usbc_type_str[] = {
-	"Unknown", "SDP", "DCP", "CDP", "ACA", "C",
-	"PD", "PD_DRP", "PD_PPS", "BrickID"
+	[POWER_SUPPLY_USB_TYPE_UNKNOWN] = "Unknown",
+	[POWER_SUPPLY_USB_TYPE_SDP] = "SDP",
+	[POWER_SUPPLY_USB_TYPE_DCP] = "DCP",
+	[POWER_SUPPLY_USB_TYPE_CDP] = "CDP",
+	[POWER_SUPPLY_USB_TYPE_ACA] = "ACA",
+	[POWER_SUPPLY_USB_TYPE_C] = "C",
+	[POWER_SUPPLY_USB_TYPE_PD] = "PD",
+	[POWER_SUPPLY_USB_TYPE_PD_DRP] = "PD_DRP",
+	[POWER_SUPPLY_USB_TYPE_PD_PPS] = "PD_PPS",
+	[POWER_SUPPLY_USB_TYPE_PD_SPR_AVS] = "PD_SPR_AVS",
+	[POWER_SUPPLY_USB_TYPE_PD_PPS_SPR_AVS] = "PD_PPS_SPR_AVS",
+	[POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID] = "BrickID",
 };
 
 static int chg_work_read_soc(struct power_supply *bat_psy, int *soc);
@@ -833,6 +845,11 @@ static inline int chg_reset_state(struct chg_drv *chg_drv)
 /* definitions from FOREACH_CHG_EV_ADAPTER() in google_bms.h */
 static int info_usb_ad_type(int usb_type, int usbc_type)
 {
+	if (usbc_type == POWER_SUPPLY_USB_TYPE_PD_PPS_SPR_AVS)
+		usbc_type = POWER_SUPPLY_USB_TYPE_PD_PPS;
+	else if (usbc_type == POWER_SUPPLY_USB_TYPE_PD_SPR_AVS)
+		usbc_type = POWER_SUPPLY_USB_TYPE_PD;
+
 	switch (usb_type) {
 	case POWER_SUPPLY_USB_TYPE_SDP:
 		return (usbc_type == POWER_SUPPLY_USB_TYPE_PD_PPS) ?
@@ -893,6 +910,7 @@ static int info_usb_state(union gbms_ce_adapter_details *ad,
 			  struct power_supply *tcpm_psy)
 {
 	const char *usb_type_str = psy_usb_type_str[0];
+	const char *usbc_type_str = psy_usbc_type_str[0];
 	int usb_type, voltage_max = -1, amperage_max = -1;
 	int ad_type, usbc_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
 
@@ -941,11 +959,12 @@ static int info_usb_state(union gbms_ce_adapter_details *ad,
 
 		if (usb_type < ARRAY_SIZE(psy_usb_type_str))
 			usb_type_str = psy_usb_type_str[usb_type];
-
+		if (usbc_type < ARRAY_SIZE(psy_usbc_type_str))
+			usbc_type_str = psy_usbc_type_str[usbc_type];
 
 		pr_info("usbchg=%s typec=%s usbv=%d usbc=%d usbMv=%d usbMc=%d usbOc=%d\n",
 			usb_type_str,
-			tcpm_psy ? psy_usbc_type_str[usbc_type] : "null",
+			tcpm_psy ? usbc_type_str : "null",
 			voltage_now < 0 ? voltage_now : voltage_now / 1000,
 			current_input / 1000,
 			voltage_max < 0 ? voltage_max : voltage_max / 1000,
@@ -1309,7 +1328,7 @@ error:
 	chg_reset_termination_data(chg_drv);
 }
 
-static enum alarmtimer_restart chg_termination_alarm_cb(struct alarm *alarm,
+static void chg_termination_alarm_cb(struct alarm *alarm,
 							ktime_t now)
 {
 	struct chg_termination *chg_term =
@@ -1323,7 +1342,7 @@ static enum alarmtimer_restart chg_termination_alarm_cb(struct alarm *alarm,
 	pm_stay_awake(chg_drv->device);
 	schedule_work(&chg_term->work);
 
-	return ALARMTIMER_NORESTART;
+	return;
 }
 
 static void chg_reset_termination_data(struct chg_drv *chg_drv)
@@ -6305,7 +6324,7 @@ static struct power_supply *get_tcpm_psy(struct chg_drv *chg_drv)
 	int i, ret;
 	struct power_supply *tcpm_psy = NULL;
 
-	ret = power_supply_get_by_phandle_array(chg_drv->device->of_node,
+	ret = power_supply_get_by_reference_array(dev_fwnode(chg_drv->device),
 						"google,tcpm-power-supply", psy,
 						ARRAY_SIZE(psy));
 	if (ret < 0 && !chg_drv->usb_skip_probe) {

@@ -56,7 +56,6 @@ static struct drm_driver g2d_drm_driver = {
 	.fops = &fops,
 	.name = DRV_NAME,
 	.desc = DRV_DESC,
-	.date = DRV_DATE,
 	.major = DRV_MAJOR,
 	.minor = DRV_MINOR,
 };
@@ -271,7 +270,7 @@ static const struct dev_pm_ops g2d_pm_ops = {
 
 static struct platform_driver g2d_drm_platform_driver = {
 	.probe = g2d_drm_platform_probe,
-	.remove_new = g2d_drm_platform_remove,
+	.remove = g2d_drm_platform_remove,
 
 	.driver = {
 		.name = DRV_NAME,
@@ -303,4 +302,4 @@ module_exit(g2d_drm_exit);
 MODULE_DESCRIPTION("G2D DRM Driver");
 MODULE_LICENSE("Dual MIT/GPL");
 MODULE_AUTHOR("rushikesh@google.com");
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");

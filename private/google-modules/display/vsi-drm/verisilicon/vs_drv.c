@@ -8,6 +8,7 @@
 #include <linux/of_graph.h>
 #include <linux/vmalloc.h>
 
+#include <drm/clients/drm_client_setup.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_connector.h>
@@ -90,6 +91,7 @@ static void vs_drm_postclose(struct drm_device *drm_dev, struct drm_file *file_p
 }
 
 static struct drm_driver vs_drm_driver = {
+	DRM_FBDEV_TTM_DRIVER_OPS,
 	.driver_features = DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM,
 	.postclose = vs_drm_postclose,
 	.gem_prime_import = vs_gem_prime_import,
@@ -100,7 +102,6 @@ static struct drm_driver vs_drm_driver = {
 	.fops = &fops,
 	.name = DRV_NAME,
 	.desc = DRV_DESC,
-	.date = DRV_DATE,
 	.major = DRV_MAJOR,
 	.minor = DRV_MINOR,
 };
@@ -405,7 +406,7 @@ static int vs_drm_bind(struct device *dev)
 	drm_debugfs_add_custom_entries(drm_dev);
 #endif
 
-	drm_fbdev_ttm_setup(drm_dev, 32);
+	drm_client_setup_with_color_mode(drm_dev, 32);
 
 	return 0;
 
@@ -757,4 +758,4 @@ module_exit(vs_drm_exit);
 
 MODULE_DESCRIPTION("VeriSilicon DRM Driver");
 MODULE_LICENSE("GPL v2");
-MODULE_IMPORT_NS(DMA_BUF);
+MODULE_IMPORT_NS("DMA_BUF");

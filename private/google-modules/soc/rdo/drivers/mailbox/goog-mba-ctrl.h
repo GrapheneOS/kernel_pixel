@@ -48,6 +48,11 @@
 
 #define MAX_MBOX_CTRL_NAME 64
 
+#include <linux/bitops.h>
+#include <linux/irq_work.h>
+
+#define GOOG_MBA_NULL_TXDONE_CHANS 64
+
 enum goog_mba_ctrl_mode {
 	MBOX_CTRL_LEGACY_MODE,
 	MBOX_CTRL_QUEUE_MODE,
@@ -90,6 +95,13 @@ struct goog_mba_ctrl_info {
 
 	u32 max_client_db_chans;
 	u32 max_host_db_chans;
+
+	/*
+	 * Channels with a NULL (doorbell-style) message in flight. The remote
+	 * does not acknowledge these, so they are completed from irq_work.
+	 */
+	struct irq_work null_txdone_work;
+	unsigned long null_txdone[MBOX_CTRL_MODE_MAX][BITS_TO_LONGS(GOOG_MBA_NULL_TXDONE_CHANS)];
 };
 
 #if IS_ENABLED(CONFIG_GOOGLE_MBA_CTRL)

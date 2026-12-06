@@ -21,6 +21,7 @@
 #include <linux/timer.h>
 #include <linux/version.h>
 #include <net/ip6_checksum.h>
+#include <net/gro.h>
 #include <net/ipv6.h>
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0)
 #include <net/page_pool.h>
@@ -1316,7 +1317,7 @@ static void mtk_dpmaif_tput_task_qos(struct mtk_dpmaif_ctlb *dcb, u64 bat_speed)
 
 static void mtk_dpmaif_ring_rel_ctrl_timer_func(struct timer_list *t)
 {
-	struct mtk_dpmaif_ctlb *dcb = from_timer(dcb, t, ring_rel_ctrl_timer);
+	struct mtk_dpmaif_ctlb *dcb = timer_container_of(dcb, t, ring_rel_ctrl_timer);
 	struct dpmaif_bat_ring *bat_ring;
 	struct dpmaif_rxq *rxq;
 	struct dpmaif_txq *txq;
@@ -3957,8 +3958,8 @@ static int mtk_dpmaif_doorbell_task_init(struct mtk_dpmaif_ctlb *dcb)
 	init_waitqueue_head(&db_ctlb->task_ctlb.wait);
 	init_completion(&db_ctlb->task_ctlb.paused_comp);
 
-	hrtimer_init(&db_ctlb->db_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-	db_ctlb->db_timer.function = mtk_dpmaif_doorbell_timer_func;
+	hrtimer_setup(&db_ctlb->db_timer, mtk_dpmaif_doorbell_timer_func, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
 
 	spin_lock_init(&db_ctlb->db_timer_lock);
 
@@ -4592,7 +4593,7 @@ static void mtk_dpmaif_trans_disable(struct mtk_dpmaif_ctlb *dcb)
 	/* Wait bat reload task done */
 	mtk_dpmaif_flush_bat_reload(dcb);
 
-	del_timer_sync(&dcb->ring_rel_ctrl_timer);
+	timer_delete_sync(&dcb->ring_rel_ctrl_timer);
 
 	hrtimer_cancel(&dcb->db_ctlb.db_timer);
 }

@@ -5543,7 +5543,7 @@ err_free:
 
 static void cs40l26_hibernate_timer_callback(struct timer_list *t)
 {
-	struct cs40l26_private *cs40l26 = from_timer(cs40l26, t, hibernate_timer);
+	struct cs40l26_private *cs40l26 = timer_container_of(cs40l26, t, hibernate_timer);
 
 	dev_dbg(cs40l26->dev, "Time since ALLOW_HIBERNATE exceeded HE_TIME max");
 }
@@ -6239,5 +6239,5 @@ EXPORT_SYMBOL_GPL(cs40l26_pm_ops);
 MODULE_DESCRIPTION("CS40L26 Boosted Mono Class D Amplifier for Haptics");
 MODULE_AUTHOR("Fred Treven, Cirrus Logic Inc. <fred.treven@cirrus.com>");
 MODULE_LICENSE("GPL");
-MODULE_IMPORT_NS(FW_CL_DSP);
+MODULE_IMPORT_NS("FW_CL_DSP");
 MODULE_VERSION("16.4.0");

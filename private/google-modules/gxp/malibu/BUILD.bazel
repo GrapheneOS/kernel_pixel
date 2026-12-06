@@ -57,6 +57,8 @@ ddk_module(
         "//private/google-modules/edgetpu/santafe/drivers/edgetpu:headers",
         "//private/google-modules/iif",
         "//private/google-modules/iif:iif_headers",
+        "//private/google-modules/iommu/arm-smmu-v3:headers",
+        "//private/google-modules/iommu/arm-smmu-v3/drivers/iommu:io-pgtable-pixel",
         "//private/google-modules/perf/core/google_pm_qos",
         "//private/google-modules/perf/core/gs_perf_domain:perf_domain",
         "//private/google-modules/soc/gs:headers",

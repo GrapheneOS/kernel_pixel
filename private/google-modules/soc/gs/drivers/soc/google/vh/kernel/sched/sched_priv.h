@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
+#include <linux/cpufreq.h>
 #include <linux/sched/clock.h>
+#include <trace/events/pixel_clock.h>
 #include "sched.h"
 #include "sched_events.h"
 #include "drivers/android/binder_internal.h"
@@ -58,6 +60,31 @@
 #define AUTO_UCLAMP_MAX_FLAG_ST		BIT(1)
 
 #define UCLAMP_BUCKET_DELTA DIV_ROUND_CLOSEST(SCHED_CAPACITY_SCALE, UCLAMP_BUCKETS)
+
+#define SCHED_WARN_ON(condition) WARN_ON_ONCE(condition)
+
+static inline unsigned long uclamp_rq_util_with(struct rq *rq, unsigned long util,
+						struct task_struct *p)
+{
+	unsigned long min_util = 0, max_util = 0;
+
+	if (!uclamp_is_used())
+		return util;
+
+	if (p) {
+		min_util = uclamp_eff_value(p, UCLAMP_MIN);
+		max_util = uclamp_eff_value(p, UCLAMP_MAX);
+		if (uclamp_rq_is_idle(rq))
+			goto apply;
+	}
+
+	min_util = max(min_util, uclamp_rq_get(rq, UCLAMP_MIN));
+	max_util = max(max_util, uclamp_rq_get(rq, UCLAMP_MAX));
+apply:
+	if (min_util >= max_util)
+		return min_util;
+	return clamp(util, min_util, max_util);
+}
 
 /*
  * Bit definition for sched qos features.
@@ -503,7 +530,7 @@ static inline int util_fits_cpu(unsigned long util,
 				unsigned long uclamp_max,
 				int cpu)
 {
-	unsigned long capacity_orig, capacity_orig_thermal;
+	unsigned long capacity_orig, capacity_actual;
 	unsigned long capacity = capacity_of(cpu);
 	bool fits, uclamp_max_fits;
 
@@ -526,8 +553,8 @@ static inline int util_fits_cpu(unsigned long util,
 	 * Similarly if a task is capped to arch_scale_cpu_capacity(little_cpu), it
 	 * should fit a little cpu even if there's some pressure.
 	 *
-	 * Only exception is for thermal pressure since it has a direct impact
-	 * on available OPP of the system.
+	 * The exceptions are hardware and cpufreq pressure, which directly limit
+	 * the available CPU performance.
 	 *
 	 * We honour it for uclamp_min only as a drop in performance level
 	 * could result in not getting the requested minimum performance level.
@@ -540,7 +567,8 @@ static inline int util_fits_cpu(unsigned long util,
 	 * the time.
 	 */
 	capacity_orig = arch_scale_cpu_capacity(cpu);
-	capacity_orig_thermal = capacity_orig - arch_scale_hw_pressure(cpu);
+	capacity_actual = capacity_orig - max(arch_scale_hw_pressure(cpu),
+					     cpufreq_get_pressure(cpu));
 
 	/*
 	 * We want to force a task to fit a cpu as implied by uclamp_max.
@@ -618,7 +646,7 @@ static inline int util_fits_cpu(unsigned long util,
 	 */
 	uclamp_min = min(uclamp_min, uclamp_max);
 	if (util < uclamp_min && capacity_orig != SCHED_CAPACITY_SCALE)
-		fits = fits && (uclamp_min <= capacity_orig_thermal);
+		fits = fits && (uclamp_min <= capacity_actual);
 
 	return fits;
 }
@@ -1630,9 +1658,9 @@ void rvh_dequeue_task_fair_pixel_mod(void *data, struct rq *rq, struct task_stru
 				     int flags);
 void vh_binder_set_priority_pixel_mod(void *data, struct binder_transaction *t,
 				      struct task_struct *task);
-void vh_binder_restore_priority_pixel_mod(void *data, struct binder_transaction *t,
-					  struct task_struct *task);
-void vh_binder_looper_state_registered_pixel_mod(void *data, struct binder_thread *thread,
+void vh_binder_restore_priority_pixel_mod(void *data, struct binder_transaction *t);
+void vh_binder_wait_for_work_pixel_mod(void *data, bool do_proc_work,
+				     struct binder_thread *thread,
 				       struct binder_proc *proc);
 void vh_binder_looper_exited_pixel_mod(void *data, struct binder_thread *thread,
 				       struct binder_proc *proc);
@@ -1748,3 +1776,5 @@ enum vendor_sched_cmd {
 
 void send_netlink_notification(struct task_struct *p, struct work_struct *work, enum vendor_sched_cmd cmd);
 void queue_delayed_notification(struct task_struct *p, enum vendor_sched_cmd cmd, int old_group, int new_group);
+
+unsigned long cpu_util_cfs_group_mod(int cpu);

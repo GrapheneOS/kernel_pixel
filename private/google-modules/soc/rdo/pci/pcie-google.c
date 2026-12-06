@@ -3,6 +3,8 @@
  * Copyright 2021-2024 Google LLC
  */
 
+#define GOOGLE_LINK_WAIT_MAX_RETRIES 10
+
 #include <linux/bitops.h>
 #include <linux/cleanup.h>
 #include <linux/firmware.h>
@@ -530,6 +532,14 @@ static int google_pcie_host_init(struct pcie_port *pp)
 	pp->bridge->ops = &google_pcie_ops;
 	pp->bridge->child_ops = &google_child_pcie_ops;
 
+	/*
+	 * The root port and the endpoint share one MSI bitmap, and the bit
+	 * number is the message data. Keep the root port's MSI capability so
+	 * that its vector still takes bit 0 at boot and the endpoint's first
+	 * vector is not given message data 0.
+	 */
+	pp->keep_rp_msi_en = true;
+
 	if (gpcie->link_timeout_ms) {
 		val = dw_pcie_read_dbi(pci, AMBA_LINK_TIMEOUT_OFF, 4);
 		val &= ~LINK_TIMEOUT_PERIOD;
@@ -540,6 +550,8 @@ static int google_pcie_host_init(struct pcie_port *pp)
 	}
 
 	google_pcie_set_l1ss_capabilities(gpcie);
+	/* CLKREQ is wired on LGA, so retain the hardware L1SS capabilities. */
+	pci->l1ss_support = true;
 	google_pcie_set_l1_entrance_latency(gpcie);
 
 	return 0;
@@ -550,7 +562,7 @@ static const struct dw_pcie_host_ops google_pcie_host_ops = {
 	.msi_init = goog_pcie_msi_host_init,
 };
 
-static int google_pcie_link_up(struct dw_pcie *pci)
+static bool google_pcie_link_up(struct dw_pcie *pci)
 {
 	struct google_pcie *gpcie = dev_get_drvdata(pci->dev);
 	u32 ctl_status;
@@ -1043,9 +1055,10 @@ int google_pcie_rc_poweron(int num)
 	struct pci_bus *bus = NULL;
 	struct pci_dev *pci_dev = NULL;
 	int ret;
-	int retry = LINK_WAIT_MAX_RETRIES;
+	int retry = GOOGLE_LINK_WAIT_MAX_RETRIES;
 	unsigned long flags;
 	bool link_up = false;
+	bool rescan;
 
 	gpcie = google_pcie_get_handle(num);
 	if (!gpcie)
@@ -1054,11 +1067,18 @@ int google_pcie_rc_poweron(int num)
 	google_pcie_dump_icd(gpcie, "poweron start");
 
 	dev_dbg(gpcie->dev, "running poweron sequence...\n");
+	/*
+	 * PCI removal callbacks can take link_lock when powering off the link.
+	 * Take the rescan lock first, and only for initial enumeration.
+	 */
+	rescan = !READ_ONCE(gpcie->enumeration_done);
+	if (rescan)
+		pci_lock_rescan_remove();
 	mutex_lock(&gpcie->link_lock);
 	if (gpcie->is_link_up) {
 		dev_err(gpcie->dev, "Link is up, quit poweron\n");
-		mutex_unlock(&gpcie->link_lock);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto unlock;
 	}
 
 	pci = gpcie->pci;
@@ -1066,8 +1086,8 @@ int google_pcie_rc_poweron(int num)
 	pci_dev = pci_get_slot(bus, 0);
 	if (!pci_dev) {
 		dev_err(gpcie->dev, "Could not find the pci_dev");
-		mutex_unlock(&gpcie->link_lock);
-		return -ENODEV;
+		ret = -ENODEV;
+		goto unlock;
 	}
 
 	if (gpcie->aux_clk) {
@@ -1075,8 +1095,7 @@ int google_pcie_rc_poweron(int num)
 		if (ret < 0) {
 			dev_err(gpcie->dev, "Failed aux_clk enable: %d\n", ret);
 			pci_dev_put(pci_dev);
-			mutex_unlock(&gpcie->link_lock);
-			return ret;
+			goto unlock;
 		}
 	}
 
@@ -1204,7 +1223,7 @@ int google_pcie_rc_poweron(int num)
 	if (!gpcie->enumeration_done) {
 		dev_dbg(gpcie->dev, "Rescanning bus for devices\n");
 		pci_rescan_bus(bus);
-		gpcie->enumeration_done = true;
+		WRITE_ONCE(gpcie->enumeration_done, true);
 	}
 
 	if (!gpcie->curr_mapped_busdev)
@@ -1214,9 +1233,8 @@ int google_pcie_rc_poweron(int num)
 	pci_dev_put(pci_dev);
 	google_pcie_dump_icd(gpcie, "poweron end");
 	device_wakeup_enable(gpcie->dev);
-	mutex_unlock(&gpcie->link_lock);
-
-	return 0;
+	ret = 0;
+	goto unlock;
 
 reset_icc_bw:
 	google_pcie_set_icc_bw(gpcie, 0, 0);
@@ -1241,7 +1259,10 @@ pm_put:
 	pm_runtime_put_sync(gpcie->dev);
 	pm_runtime_set_suspended(gpcie->dev);
 	pci_dev_put(pci_dev);
+unlock:
 	mutex_unlock(&gpcie->link_lock);
+	if (rescan)
+		pci_unlock_rescan_remove();
 	return ret;
 }
 EXPORT_SYMBOL_GPL(google_pcie_rc_poweron);
@@ -3018,11 +3039,6 @@ static void google_pcie_choose_state(void *data, struct pci_dev *pci_dev,
 	*state = PCI_D0;
 }
 
-static void google_pcie_pm_verify_state(void *data, int *state_ret, pci_power_t *state)
-{
-	if (state_ret && state)
-		*state_ret = (*state == PCI_D3cold);
-}
 
 static int __init google_pcie_init(void)
 {
@@ -3036,10 +3052,6 @@ static int __init google_pcie_init(void)
 			google_pcie_choose_state, NULL);
 	if (ret)
 		return ret;
-	ret = register_trace_android_vh_pci_pm_verify_state(
-			google_pcie_pm_verify_state, NULL);
-	if (ret)
-		return ret;
 
 	return platform_driver_register(&google_pcie_driver);
 }
@@ -3048,8 +3060,6 @@ static void __exit google_pcie_exit(void)
 {
 	platform_driver_unregister(&google_pcie_driver);
 
-	unregister_trace_android_vh_pci_pm_verify_state(
-			google_pcie_pm_verify_state, NULL);
 	unregister_trace_android_vh_platform_pci_choose_state(
 			google_pcie_choose_state, NULL);
 	unregister_trace_android_vh_platform_pci_power_manageable(
