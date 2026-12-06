@@ -748,6 +748,8 @@ static void gxp_debug_dump_mcu_dump_exit(struct gxp_dev *gxp)
 	if (gxp_is_direct_mode(gxp))
 		return;
 
+	/* Stop sharing the dump memory with the MCU before freeing it. */
+	gxp_mcu_set_debug_dump_config(gxp_mcu_firmware_of(gxp), NULL);
 	gxp_mcu_mem_free_data(gxp_mcu_of(gxp), &mgr->mcu_buf);
 }
 #endif /* #if GXP_HAS_MCU */
@@ -1326,6 +1328,12 @@ int gxp_debug_dump_init(struct gxp_dev *gxp, void *sscd_dev, void *sscd_pdata)
 {
 	struct gxp_debug_dump_manager *mgr;
 	int ret;
+
+#if GXP_HAS_MCU
+	/* Zero out the MCU dump config address at the beginning */
+	if (!gxp_is_direct_mode(gxp))
+		gxp_mcu_set_debug_dump_config(gxp_mcu_firmware_of(gxp), NULL);
+#endif /* GXP_HAS_MCU */
 
 	/* Don't initialize the debug dump subsystem unless it's enabled. */
 	if (!gxp_debug_dump_enable)
