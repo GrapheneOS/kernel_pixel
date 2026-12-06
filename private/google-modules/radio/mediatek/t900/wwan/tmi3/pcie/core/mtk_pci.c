@@ -1830,7 +1830,14 @@ static int mtk_pci_bar_init(struct mtk_md_dev *mdev)
 
 static void mtk_pci_bar_exit(struct mtk_md_dev *mdev)
 {
-	pcim_iounmap_regions(to_pci_dev(mdev->dev), MTK_REQUESTED_BARS);
+	struct pci_dev *pdev = to_pci_dev(mdev->dev);
+	int bar;
+
+	/* pcim_iounmap_regions() was removed in 6.16 */
+	for (bar = 0; bar < PCI_STD_NUM_BARS; bar++) {
+		if (MTK_REQUESTED_BARS & BIT(bar))
+			pcim_iounmap_region(pdev, bar);
+	}
 }
 
 static int mtk_mhccif_irq_cb(int irq_id, void *data)

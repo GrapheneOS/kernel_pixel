@@ -224,6 +224,11 @@ int mtk_pwrctl_set_suspend_skip(bool flag)
 }
 EXPORT_SYMBOL(mtk_pwrctl_set_suspend_skip);
 
+static void mtk_pwrctl_gpio_free(void *data)
+{
+	gpio_free((unsigned long)data);
+}
+
 int mtk_pwrctl_gpio_request(struct device *dev, const char *label)
 {
 	int pin;
@@ -235,7 +240,11 @@ int mtk_pwrctl_gpio_request(struct device *dev, const char *label)
 		return -1;
 	}
 
-	ret = devm_gpio_request(dev, pin, label);
+	/* devm_gpio_request() was removed in 6.16; keep its semantics (no direction change) */
+	ret = gpio_request(pin, label);
+	if (!ret)
+		ret = devm_add_action_or_reset(dev, mtk_pwrctl_gpio_free,
+					       (void *)(unsigned long)pin);
 	if (ret) {
 		dev_err(dev, "Request GPIO <%s> fail, %d\n", label, ret);
 		return -1;

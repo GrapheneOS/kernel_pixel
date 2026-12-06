@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #include <linux/cpufreq.h>
 #include <linux/sched/clock.h>
+#include <trace/events/pixel_clock.h>
 #include "sched.h"
 #include "sched_events.h"
 #include "drivers/android/binder_internal.h"
@@ -1775,3 +1776,5 @@ enum vendor_sched_cmd {
 
 void send_netlink_notification(struct task_struct *p, struct work_struct *work, enum vendor_sched_cmd cmd);
 void queue_delayed_notification(struct task_struct *p, enum vendor_sched_cmd cmd, int old_group, int new_group);
+
+unsigned long cpu_util_cfs_group_mod(int cpu);
