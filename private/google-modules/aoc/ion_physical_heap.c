@@ -117,6 +117,27 @@ static void ion_physical_heap_buffer_free(struct samsung_dma_buffer *buffer)
 	samsung_dma_buffer_free(buffer);
 }
 
+bool ion_physical_heap_get_handle(struct dma_buf *dmabuf, const struct resource *carveout,
+				  u32 *handle)
+{
+	struct samsung_dma_buffer *buffer;
+	struct ion_physical_heap *heap;
+
+	if (dmabuf->ops != &samsung_dma_buf_ops)
+		return false;
+
+	buffer = dmabuf->priv;
+	if (buffer->heap->release != ion_physical_heap_buffer_free)
+		return false;
+
+	heap = buffer->heap->priv;
+	if (heap->base < carveout->start || heap->base > carveout->end)
+		return false;
+
+	*handle = (uintptr_t)buffer->priv;
+	return true;
+}
+
 static struct dma_buf *ion_physical_heap_allocate(struct dma_heap *heap,
 						  unsigned long len,
 						  u32 fd_flags,
