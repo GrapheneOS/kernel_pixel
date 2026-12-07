@@ -670,6 +670,8 @@ static int google_pcie_host_init(struct dw_pcie_rp *pp)
 			 gpcie->link_timeout_ms);
 	}
 	gpcie->l1ss = dw_pcie_find_ext_capability(pci, PCI_EXT_CAP_ID_L1SS);
+	/* Both Malibu root ports have CLKREQ wired. */
+	pci->l1ss_support = true;
 
 	if (pci->num_lanes < 1)
 		pci->num_lanes = dw_pcie_link_get_max_link_width(pci);
