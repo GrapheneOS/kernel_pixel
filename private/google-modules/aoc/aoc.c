@@ -3105,25 +3105,11 @@ void aoc_set_dma_buf_as_ring(struct aoc_prvdata *prvdata)
 					&prvdata->audio_capture_heap_base);
 }
 
-/* Returns true if `base` is located within the aoc dram carveout */
-static bool is_aoc_dma_buf(struct aoc_prvdata *prvdata, phys_addr_t base) {
-	phys_addr_t dram_carveout_start;
-	phys_addr_t dram_carveout_end;
-
-	dram_carveout_start = prvdata->dram_resource.start;
-	dram_carveout_end = dram_carveout_start + resource_size(&prvdata->dram_resource);
-	return (base <= dram_carveout_end && base >= dram_carveout_start);
-}
-
 long aoc_unlocked_ioctl_handle_ion_fd(unsigned int cmd, unsigned long arg)
 {
 	struct aoc_ion_handle handle;
 	struct dma_buf *dmabuf;
-	struct samsung_dma_buffer *dma_heap_buf;
 	bool is_aoc_buf;
-
-	struct ion_physical_heap *phys_heap;
-	phys_addr_t base;
 	long ret = -EINVAL;
 	struct aoc_prvdata *prvdata = get_aoc_prvdata();
 
@@ -3135,22 +3121,10 @@ long aoc_unlocked_ioctl_handle_ion_fd(unsigned int cmd, unsigned long arg)
 
 	dmabuf = dma_buf_get(handle.fd);
 	if (IS_ERR(dmabuf))
-		 return -EINVAL;
+		return -EINVAL;
 
-	dma_heap_buf = dmabuf->priv;
-	handle.handle = (u64)dma_heap_buf->priv;
-
-	/*
-	 * Ensure base is in aoc dram carveout. Ensures that the dmabuf
-	 * is created and maintained by AoC.
-	 */
-	base = 0;
-	if (dma_heap_buf->heap->priv) {
-		phys_heap = dma_heap_buf->heap->priv;
-		base = phys_heap->base;
-	}
-
-	is_aoc_buf = is_aoc_dma_buf(prvdata, base);
+	is_aoc_buf = ion_physical_heap_get_handle(dmabuf, &prvdata->dram_resource,
+						  &handle.handle);
 	dma_buf_put(dmabuf);
 	if (!is_aoc_buf)
 		return ret;
