@@ -657,6 +657,8 @@ static int google_pcie_host_init(struct dw_pcie_rp *pp)
 	int ret;
 
 	pp->bridge->ops = &google_pcie_ops;
+	/* Preserve the 6.12 MSI vector allocation for the root port and endpoint. */
+	pp->keep_rp_msi_en = true;
 	gpcie->reset_root_port = google_pcie_reset_root_port;
 
 	gpcie->aer = dw_pcie_find_ext_capability(pci, PCI_EXT_CAP_ID_ERR);
