@@ -101,9 +101,15 @@ static enum parsed_usb_device parse_connected_device(struct usb_device *udev)
 
 			if (alt->desc.bInterfaceClass == USB_CLASS_MASS_STORAGE) {
 				parsed_udev = DEVICE_STORAGE;
-				/* check whether it supports streaming */
-				if (alt->desc.bInterfaceProtocol == USB_PR_UAS)
-					parsed_udev = DEVICE_STORAGE_STREAMING;
+				/* a device can advertise BOT before its UAS setting */
+				for (k = j; k < intfc->num_altsetting; k++) {
+					alt = &intfc->altsetting[k];
+					if (alt->desc.bInterfaceClass == USB_CLASS_MASS_STORAGE &&
+					    alt->desc.bInterfaceProtocol == USB_PR_UAS) {
+						parsed_udev = DEVICE_STORAGE_STREAMING;
+						break;
+					}
+				}
 
 				goto parse_done;
 			}
