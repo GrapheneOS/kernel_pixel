@@ -184,6 +184,5 @@ static int __init iovad_vendor_hooks_init(void)
 
 module_init(iovad_vendor_hooks_init);
 MODULE_SOFTDEP("post: samsung_iommu_v9");
-MODULE_SOFTDEP("post: samsung_iommu");
 MODULE_DESCRIPTION("Google Pixel IOVA Vendor Hooks Module");
 MODULE_LICENSE("GPL");
