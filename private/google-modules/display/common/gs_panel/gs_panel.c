@@ -1641,6 +1641,9 @@ static void gs_panel_handoff(struct gs_panel *ctx)
 		 */
 		if (gpiod_direction_output_raw(ctx->gpio.reset_gpio, 1))
 			dev_warn(ctx->dev, "failed to set reset gpio as output\n");
+		/* Preserve the bootloader's state in the DRM panel lifecycle. */
+		ctx->base.prepared = true;
+		ctx->base.enabled = true;
 		ctx->panel_state = GPANEL_STATE_HANDOFF;
 		gs_panel_set_power_helper(ctx, true);
 		gs_panel_post_power_on(ctx);
