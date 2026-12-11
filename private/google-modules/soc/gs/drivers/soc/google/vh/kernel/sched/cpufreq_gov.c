@@ -102,7 +102,7 @@ struct sugov_cpu {
 	u64			last_update;
 
 	unsigned long           util;
-	unsigned long		bw_dl;
+	u64			bw_dl;
 	unsigned long		max;
 
 	/* The field below is for single-CPU policies only: */
@@ -694,13 +694,40 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 }
 
 /*
+ * running_bw includes charged DL servers. Their configured bandwidth
+ * is part of this_bw even when idle. With consistent accounting the
+ * rest bounds the active task bandwidth. Inactive tasks can leave
+ * room for some server bandwidth under this cap.
+ *
+ * Policy and energy scans can sample another CPU without its rq lock.
+ * Read each field once. The samples can still be inconsistent.
+ */
+static inline u64 dl_tasks_this_bw(struct rq *rq)
+{
+	u64 server_bw = READ_ONCE(rq->fair_server.dl_bw);
+	u64 this_bw = READ_ONCE(rq->dl.this_bw);
+
+#ifdef CONFIG_SCHED_CLASS_EXT
+	server_bw += READ_ONCE(rq->ext_server.dl_bw);
+#endif
+	return this_bw - min(this_bw, server_bw);
+}
+
+static inline unsigned long cpu_bw_dl_tasks(struct rq *rq)
+{
+	u64 bw = min(READ_ONCE(rq->dl.running_bw), dl_tasks_this_bw(rq));
+
+	return (bw * SCHED_CAPACITY_SCALE) >> BW_SHIFT;
+}
+
+/*
  * This function computes an effective utilization for the given CPU, to be
  * used for frequency selection given the linear relation: f = u * f_max.
  *
  * The scheduler tracks the following metrics:
  *
  *   cpu_util_{cfs,rt,dl,irq}()
- *   cpu_bw_dl()
+ *   cpu_bw_dl_tasks()
  *
  * Where the cfs,rt and dl util numbers are tracked with the same metric and
  * synchronized windows and are thus directly comparable.
@@ -763,7 +790,7 @@ unsigned long schedutil_cpu_util_pixel_mod(int cpu, unsigned long util_cfs,
 
 	/*
 	 * For frequency selection we do not make cpu_util_dl() a permanent part
-	 * of this sum because we want to use cpu_bw_dl() later on, but we need
+	 * of this sum because we add DL bandwidth later, but we need
 	 * to check if the CFS+RT+DL sum is saturated (ie. no idle time) such
 	 * that we select f_max when there is no idle time.
 	 *
@@ -807,7 +834,7 @@ unsigned long schedutil_cpu_util_pixel_mod(int cpu, unsigned long util_cfs,
 	 * an interface. So, we only do the latter for now.
 	 */
 	if (type == FREQUENCY_UTIL)
-		util += apply_dvfs_headroom(cpu_bw_dl(rq), cpu, false);
+		util += apply_dvfs_headroom(cpu_bw_dl_tasks(rq), cpu, false);
 
 	return min(max, util);
 }
@@ -815,12 +842,9 @@ unsigned long schedutil_cpu_util_pixel_mod(int cpu, unsigned long util_cfs,
 static void __always_inline
 sugov_get_util(struct sugov_cpu *sg_cpu)
 {
-	struct rq *rq = cpu_rq(sg_cpu->cpu);
 	unsigned long max = arch_scale_cpu_capacity(sg_cpu->cpu);
 
 	sg_cpu->max = max;
-	sg_cpu->bw_dl = cpu_bw_dl(rq);
-
 	sg_cpu->util = schedutil_cpu_util_pixel_mod(sg_cpu->cpu,
 			cpu_util_cfs_group_mod(sg_cpu->cpu), max, FREQUENCY_UTIL, NULL);
 }
@@ -971,13 +995,18 @@ static inline bool sugov_cpu_is_busy(struct sugov_cpu *sg_cpu) { return false; }
 #endif /* CONFIG_NO_HZ_COMMON */
 
 /*
- * Make sugov_should_update_freq() ignore the rate limit when DL
- * has increased the utilization.
+ * The cap can hide a wakeup. Remember raw running bandwidth even on
+ * skipped updates and while only servers are charged. Assigning a
+ * sleeping task to this rq must not by itself look like a rise.
  */
 static inline void ignore_dl_rate_limit(struct sugov_cpu *sg_cpu)
 {
-	if (cpu_bw_dl(cpu_rq(sg_cpu->cpu)) > sg_cpu->bw_dl)
+	struct rq *rq = cpu_rq(sg_cpu->cpu);
+	u64 bw_dl = rq->dl.running_bw;
+
+	if (bw_dl > sg_cpu->bw_dl && dl_tasks_this_bw(rq))
 		sg_cpu->sg_policy->limits_changed = true;
+	sg_cpu->bw_dl = bw_dl;
 }
 
 #if IS_ENABLED(USE_UPDATE_SINGLE)
