@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0
-obj-$(CONFIG_SAMSUNG_IOMMU) += samsung_iommu.o
-samsung_iommu-objs += samsung-iommu.o samsung-iommu-fault.o samsung-iommu-client.o
 obj-$(CONFIG_SAMSUNG_IOMMU_GROUP) += samsung-iommu-group.o
 obj-$(CONFIG_SAMSUNG_SECURE_IOVA) += samsung-secure-iova.o
 obj-$(CONFIG_IOVAD_VENDOR_HOOKS) += iovad-vendor-hooks.o
+# samsung_iommu must register after the IOVA hooks have been registered.
+obj-$(CONFIG_SAMSUNG_IOMMU) += samsung_iommu.o
+samsung_iommu-objs += samsung-iommu.o samsung-iommu-fault.o samsung-iommu-client.o
 obj-$(CONFIG_SAMSUNG_IOMMU_V9) += samsung_iommu_v9.o
 samsung_iommu_v9-objs += samsung-iommu-v9.o samsung-iommu-fault-v9.o samsung-iommu-client.o
 obj-$(CONFIG_EXYNOS_PCIE_IOMMU) += exynos-pcie-iommu.o
