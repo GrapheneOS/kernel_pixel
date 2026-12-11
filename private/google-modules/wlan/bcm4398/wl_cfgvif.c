@@ -9174,6 +9174,11 @@ wl_cfgvif_clone_bss_info(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 	u8 *src_bssid, const u8 *target_bssid)
 {
 	struct cfg80211_bss *src_bss, *bss, *target_bss;
+	const struct cfg80211_bss_ies *ies;
+	struct ieee80211_channel *channel;
+	u8 *ie;
+	int ie_len;
+	u64 tsf;
 	struct wiphy *wiphy;
 	s32 err = 0;
 	struct wlc_ssid *ssid;
@@ -9210,20 +9215,59 @@ wl_cfgvif_clone_bss_info(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 		return BCME_ERROR;
 	}
 
-	if (!src_bss->ies || !src_bss->ies->len) {
+	channel = READ_ONCE(src_bss->channel);
+	if (!channel) {
+		err = BCME_BADCHAN;
+		goto exit;
+	}
+
+	rcu_read_lock();
+	ies = rcu_dereference(src_bss->ies);
+	if (!ies || !ies->len) {
+		rcu_read_unlock();
 		WL_ERR(("empty bss ies\n"));
 		err = BCME_NOMEM;
 		goto exit;
 	}
+	tsf = ies->tsf;
+	ie_len = ies->len;
+	ie = kmemdup(ies->data, ie_len, GFP_ATOMIC);
+	rcu_read_unlock();
+	if (!ie) {
+		err = BCME_NOMEM;
+		goto exit;
+	}
 
-	ftype = src_bss->proberesp_ies ?
-		CFG80211_BSS_FTYPE_PRESP : CFG80211_BSS_FTYPE_BEACON;
+	/*
+	 * wl_update_bss_info() corrects the channel but keeps the scan IEs.
+	 * On 6.18 cfg80211 uses the HE primary even for an unknown frame
+	 * type. Correct it in the clone only, leaving the link IEs intact.
+	 */
+	if (channel->band == NL80211_BAND_6GHZ) {
+		const struct ieee80211_he_6ghz_oper *oper = NULL;
+		const struct element *elem;
+
+		elem = cfg80211_find_ext_elem(WLAN_EID_EXT_HE_OPERATION, ie, ie_len);
+		if (elem && elem->datalen >= 1 + sizeof(struct ieee80211_he_operation) &&
+			elem->datalen >= ieee80211_he_oper_size(elem->data + 1))
+			oper = ieee80211_he_6ghz_oper((const void *)(elem->data + 1));
+		if (oper)
+			ie[&oper->primary - ie] =
+				ieee80211_frequency_to_channel(channel->center_freq);
+	}
+
+	/*
+	 * The clone only has to be found for the SAE exchange. Do not present
+	 * it as a probe response, which cfg80211 would expand into entries for
+	 * the other links of the AP MLD with this address as their source.
+	 */
+	ftype = CFG80211_BSS_FTYPE_UNKNOWN;
 
 	/* use same info to create a clone with the target bssid */
-	bss = cfg80211_inform_bss(wiphy, src_bss->channel,
-		ftype, target_bssid, src_bss->ies->tsf, src_bss->capability,
-		src_bss->beacon_interval, (const u8 *)src_bss->ies->data, src_bss->ies->len,
-		src_bss->signal, GFP_KERNEL);
+	bss = cfg80211_inform_bss(wiphy, channel,
+		ftype, target_bssid, tsf, src_bss->capability,
+		src_bss->beacon_interval, ie, ie_len, src_bss->signal, GFP_KERNEL);
+	kfree(ie);
 	if (!bss) {
 		WL_ERR(("cfg8011_inform_bss failed\n"));
 		err = BCME_NOMEM;
@@ -9232,7 +9276,7 @@ wl_cfgvif_clone_bss_info(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 	CFG80211_PUT_BSS(wiphy, bss);
 
 	WL_INFORM_MEM(("bss entry created for address:" MACDBG " freq:%d\n",
-		MAC2STRDBG(target_bssid), src_bss->channel->center_freq));
+		MAC2STRDBG(target_bssid), channel->center_freq));
 exit:
 	CFG80211_PUT_BSS(wiphy, src_bss);
 	return err;
