@@ -32,6 +32,10 @@ dist="${WORKSPACE_DIR}/out/${DEVICE}/dist"
 cmp "${dist}/Image" "${gki_out}/Image"
 # Remove the old flat test module left by an incremental dist install.
 rm -f "${dist}/dw3000-core-tests.ko"
+# Likewise for the GKI modules that are no longer installed.
+rm -f "${dist}/coresight.ko" "${dist}/coresight-etm4x.ko" \
+  "${dist}/coresight-funnel.ko" "${dist}/coresight-replicator.ko" \
+  "${dist}/coresight-trbe.ko"
 for module in "${dist}"/*.ko; do
   "${gki_out}/scripts/sign-file" sha256 \
     "${gki_out}/certs/signing_key.pem" \

@@ -11,6 +11,11 @@ load("//common:bazel/modules.bzl", "get_gki_modules_list")
 _OMITTED_GKI_MODULES = [
     # keep sorted
     "drivers/block/zram/zram.ko",
+    "drivers/hwtracing/coresight/coresight-etm4x.ko",
+    "drivers/hwtracing/coresight/coresight-funnel.ko",
+    "drivers/hwtracing/coresight/coresight-replicator.ko",
+    "drivers/hwtracing/coresight/coresight-trbe.ko",
+    "drivers/hwtracing/coresight/coresight.ko",
 ]
 
 def _pixel_gki_basename(module):
