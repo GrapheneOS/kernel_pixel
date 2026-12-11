@@ -2198,7 +2198,7 @@ static void dp_work_hpd_irq(struct work_struct *work)
 		} else
 			dp_err(dp, "[HPD IRQ] cannot read DP_DEVICE_SERVICE_IRQ_VECTOR\n");
 
-		if (drm_dp_dpcd_read_link_status(&dp->dp_aux, link_status) == DP_LINK_STATUS_SIZE)
+		if (!drm_dp_dpcd_read_link_status(&dp->dp_aux, link_status))
 			dp_info(dp, "[HPD IRQ] link status = %02x %02x %02x %02x\n",
 				link_status[0], link_status[1], link_status[2], link_status[3]);
 		else
