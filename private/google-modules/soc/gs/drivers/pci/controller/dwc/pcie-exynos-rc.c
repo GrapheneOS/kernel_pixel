@@ -3229,6 +3229,12 @@ static void exynos_pcie_setup_rc(struct dw_pcie_rp *pp)
 	exynos_pcie_rc_rd_own_conf(pp, pcie_cap_off + PCI_EXP_LNKCAP, 4, &val);
 	val &= ~(PCI_EXP_LNKCAP_L1EL | PCI_EXP_LNKCAP_SLS);
 	val |= PCI_EXP_LNKCAP_L1EL_64USEC;
+	/*
+	 * This driver and the endpoint drivers only ever enable L1 and its
+	 * substates. Do not advertise L0s, so that the ASPM core does not
+	 * enable it when it enumerates the link.
+	 */
+	val &= ~PCI_EXP_LNKCAP_ASPM_L0S;
 	val |= PCI_EXP_LNKCTL2_TLS_8_0GB;
 
 	exynos_pcie_rc_wr_own_conf(pp, pcie_cap_off + PCI_EXP_LNKCAP, 4, val);
