@@ -818,6 +818,13 @@ static void exynos_panel_handoff(struct exynos_panel *ctx)
 	_exynos_panel_set_vddd_voltage(ctx, false);
 	if (ctx->enabled) {
 		dev_info(ctx->dev, "panel enabled at boot\n");
+		/*
+		 * The reset line was requested as-is to keep the level set by
+		 * the bootloader. Keep that level and make the line an output
+		 * so that gpiolib accepts the later reset writes.
+		 */
+		if (gpiod_direction_output_raw(ctx->reset_gpio, 1))
+			dev_warn(ctx->dev, "failed to set reset gpio as output\n");
 		/* Preserve the bootloader's state in the DRM panel lifecycle. */
 		ctx->panel.prepared = true;
 		ctx->panel.enabled = true;
