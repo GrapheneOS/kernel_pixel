@@ -3559,6 +3559,34 @@ static int max77759_aicl_active_cb(struct gvotable_election *el, const char *rea
 	return 0;
 }
 
+/*
+ * Claim an optional line that is only ever written as an output, keeping its
+ * present level. gpiolib rejects writes to a line it has not been told is an
+ * output. *gpio is negative if the line is not described.
+ */
+static int max77759_claim_output_gpio(struct device *dev, const char *con_id, int *gpio)
+{
+	struct gpio_desc *desc;
+	int val, ret;
+
+	*gpio = -ENOENT;
+	desc = devm_gpiod_get_optional(dev, con_id, GPIOD_ASIS);
+	if (IS_ERR(desc))
+		return PTR_ERR(desc);
+	if (!desc)
+		return 0;
+
+	val = gpiod_get_raw_value_cansleep(desc);
+	if (val < 0)
+		return val;
+	ret = gpiod_direction_output_raw(desc, val);
+	if (ret)
+		return ret;
+
+	*gpio = desc_to_gpio(desc);
+	return 0;
+}
+
 static int max77759_probe(struct i2c_client *client)
 {
 	int ret, i;
@@ -3634,11 +3662,15 @@ static int max77759_probe(struct i2c_client *client)
 		}
 	}
 
-	chip->sbu_mux_en_gpio = of_get_named_gpio(dn, "sbu-mux-en-gpio", 0);
+	ret = max77759_claim_output_gpio(&client->dev, "sbu-mux-en", &chip->sbu_mux_en_gpio);
+	if (ret)
+		return dev_err_probe(&client->dev, ret, "failed to claim sbu-mux-en-gpio\n");
 	if (chip->sbu_mux_en_gpio < 0) {
 		dev_err(&client->dev, "sbu-mux-en-gpio not found\n");
 	}
-	chip->sbu_mux_sel_gpio = of_get_named_gpio(dn, "sbu-mux-sel-gpio", 0);
+	ret = max77759_claim_output_gpio(&client->dev, "sbu-mux-sel", &chip->sbu_mux_sel_gpio);
+	if (ret)
+		return dev_err_probe(&client->dev, ret, "failed to claim sbu-mux-sel-gpio\n");
 	if (chip->sbu_mux_sel_gpio < 0) {
 		dev_err(&client->dev, "sbu-mux-sel-gpio not found\n");
 	}
