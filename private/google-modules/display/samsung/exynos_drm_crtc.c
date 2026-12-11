@@ -1377,5 +1377,6 @@ void exynos_crtc_set_mode(struct drm_device *dev,
 
 		bridge = drm_bridge_chain_get_first_bridge(encoder);
 		drm_bridge_chain_mode_set(bridge, mode, adjusted_mode);
+		drm_bridge_put(bridge);
 	}
 }
