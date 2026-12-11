@@ -85,6 +85,7 @@ extra/private/google-modules/soc/gs/drivers/regulator/s2mpg11-regulator.ko
 extra/private/google-modules/soc/gs/drivers/regulator/s2mpg11-powermeter.ko
 extra/private/google-modules/soc/gs/drivers/tty/serial/exynos_tty.ko
 extra/private/google-modules/soc/gs/drivers/char/hw_random/exyswd-rng.ko
+extra/private/google-modules/soc/gs/drivers/iommu/iovad-vendor-hooks.ko
 extra/private/google-modules/soc/gs/drivers/iommu/samsung_iommu.ko
 extra/private/google-modules/soc/gs/drivers/iommu/samsung-iommu-group.ko
 extra/private/google-modules/soc/gs/drivers/iommu/samsung-secure-iova.ko
