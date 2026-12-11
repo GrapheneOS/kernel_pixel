@@ -1059,7 +1059,11 @@ static void bt_power_vreg_put(struct btpower_platform_data *drvdata)
 static void btpower_gpios_source_release(struct btpower_platform_data *drvdata);
 static int btpower_gpios_source_initialize(struct btpower_platform_data *drvdata)
 {
+	int wake = drvdata->bt_gpio_dev_wake;
 	int rc = 0;
+
+	/* Only pass device wake to cleanup once we own it. */
+	drvdata->bt_gpio_dev_wake = -1;
 
 	if (!IS_ERR_OR_NULL(drvdata->pinctrl_default_state)) {
 		rc = pinctrl_select_state(drvdata->pinctrls,
@@ -1099,6 +1103,24 @@ static int btpower_gpios_source_initialize(struct btpower_platform_data *drvdata
 		}
 	}
 
+	if (gpio_is_valid(wake)) {
+		rc = btpower_gpio_source_request(drvdata, wake,
+						 "bt_dev_wake");
+		if (rc)
+			goto gpio_failure;
+
+		drvdata->bt_gpio_dev_wake = wake;
+
+		/* Use the sampled level until rfkill setup. */
+		rc = gpio_get_value_cansleep(wake);
+		if (rc >= 0)
+			rc = gpio_direction_output(wake, rc);
+		if (rc) {
+			LOGE(drvdata, "BT_DEV_WAKE failed (%d)", rc);
+			goto gpio_failure;
+		}
+	}
+
 	return 0;
 
 gpio_failure:
@@ -1108,6 +1130,10 @@ gpio_failure:
 
 static void btpower_gpios_source_release(struct btpower_platform_data *drvdata)
 {
+	if (gpio_is_valid(drvdata->bt_gpio_dev_wake)) {
+		gpio_free(drvdata->bt_gpio_dev_wake);
+		drvdata->bt_gpio_dev_wake = -1;
+	}
 	if (gpio_is_valid(drvdata->bt_gpio_debug)) {
 		gpio_free(drvdata->bt_gpio_debug);
 		drvdata->bt_gpio_debug = -1;
@@ -1276,6 +1302,8 @@ static int bt_power_probe(struct platform_device *pdev)
 free_gpio:
 	btpower_gpios_source_release(drvdata);
 free_pdata:
+	if (pdev->dev.platform_data == drvdata)
+		pdev->dev.platform_data = NULL;
 	if (!IS_ERR_OR_NULL(drvdata->devlog))
 		logbuffer_unregister(drvdata->devlog);
 	kfree(drvdata);
