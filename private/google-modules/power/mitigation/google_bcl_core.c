@@ -2336,6 +2336,22 @@ static void google_bcl_parse_dtree(struct bcl_device *bcl_dev)
 	}
 }
 
+/*
+ * Claim a modem line as an output at its present level. gpiolib rejects
+ * writes to a line it has not been told is an output.
+ */
+static int google_bcl_claim_modem_gpio(struct bcl_device *bcl_dev, unsigned int gpio,
+				       const char *label)
+{
+	unsigned long flags;
+
+	if (!gpio_is_valid(gpio))
+		return -EINVAL;
+
+	flags = gpio_get_value(gpio) ? GPIOF_OUT_INIT_HIGH : GPIOF_OUT_INIT_LOW;
+	return devm_gpio_request_one(bcl_dev->device, gpio, flags, label);
+}
+
 static int google_bcl_configure_gpio(struct bcl_device *bcl_dev)
 {
 	struct pinctrl *bcl_pinctrl;
@@ -2377,6 +2393,13 @@ static int google_bcl_configure_gpio(struct bcl_device *bcl_dev)
 		dev_err(bcl_dev->device, "tpu: pinctrl select state failed!!\n");
 		return -EINVAL;
 	}
+	/* A line that cannot be claimed must not keep the other from working. */
+	ret = google_bcl_claim_modem_gpio(bcl_dev, bcl_dev->modem_gpio1_pin, "bcl-rffe-modem");
+	if (ret)
+		dev_err(bcl_dev->device, "rffe: modem gpio request failed (%d)\n", ret);
+	ret = google_bcl_claim_modem_gpio(bcl_dev, bcl_dev->modem_gpio2_pin, "bcl-batoilo-modem");
+	if (ret)
+		dev_err(bcl_dev->device, "batoilo: modem gpio request failed (%d)\n", ret);
 	bcl_dev->config_modem = true;
 	return 0;
 }
