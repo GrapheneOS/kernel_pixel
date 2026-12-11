@@ -9216,8 +9216,12 @@ wl_cfgvif_clone_bss_info(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 		goto exit;
 	}
 
-	ftype = src_bss->proberesp_ies ?
-		CFG80211_BSS_FTYPE_PRESP : CFG80211_BSS_FTYPE_BEACON;
+	/*
+	 * The clone only has to be found for the SAE exchange. Do not present
+	 * it as a probe response, which cfg80211 would expand into entries for
+	 * the other links of the AP MLD with this address as their source.
+	 */
+	ftype = CFG80211_BSS_FTYPE_UNKNOWN;
 
 	/* use same info to create a clone with the target bssid */
 	bss = cfg80211_inform_bss(wiphy, src_bss->channel,

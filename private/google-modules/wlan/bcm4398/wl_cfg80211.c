@@ -27732,8 +27732,13 @@ wl_notify_start_auth(struct bcm_cfg80211 *cfg,
 	 * be created for non-ml aware kernels so that the host accepts
 	 * the SAE AUTH indication. Without this WAR, host will ignore
 	 * the event since MLD is unknown to host yet.
+	 *
+	 * The ML aware interface is opt-in. With it the supplicant builds and
+	 * checks the Multi-Link elements of the SAE frames, which requires
+	 * turning off the firmware's own handling of them, and this driver
+	 * does not do that.
 	 */
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)) || defined(WL_EXT_AUTH_BKPORT)
+#if defined(WL_EXT_AUTH_BKPORT)
 	/* Only advertise an MLD address when it differs from the link BSSID. */
 	if (cfg->mlo.supported && !ETHER_ISNULLADDR(e->addr.octet) &&
 			memcmp(evt_data->bssid.octet, e->addr.octet, ETH_ALEN)) {
@@ -27754,7 +27759,7 @@ wl_notify_start_auth(struct bcm_cfg80211 *cfg,
 			/* fall through to attemp connection anyway */
 		}
 	}
-#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 3, 0)) || defined(WL_EXT_AUTH_BKPORT) */
+#endif /* WL_EXT_AUTH_BKPORT */
 	ext_auth_param.action = NL80211_EXTERNAL_AUTH_START;
 	if (reason == RSN_AKM_SAE_EXT_PSK) {
 		ext_auth_param.key_mgmt_suite = WLAN_AKM_SUITE_SAE_EXT_PSK;
