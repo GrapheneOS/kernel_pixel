@@ -2849,6 +2849,16 @@ static void exynos_pcie_setup_rc(struct dw_pcie_rp *pp)
 	exynos_pcie_rc_wr_own_conf(pp, pcie_cap_off + PCI_EXP_DEVCTL2, 4, val);
 }
 
+static int exynos_pcie_rc_enable_device(struct pci_host_bridge *bridge,
+					struct pci_dev *dev)
+{
+	/* Keep pcieport from autosuspending the empty root port. */
+	if (dev->bus == bridge->bus && !dev->devfn)
+		dev->bridge_d3 = false;
+
+	return 0;
+}
+
 static int exynos_pcie_rc_init(struct dw_pcie_rp *pp)
 {
 	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
@@ -2858,6 +2868,7 @@ static int exynos_pcie_rc_init(struct dw_pcie_rp *pp)
 	if (exynos_pcie->use_phy_isol_con)
 		pp->bridge->ops = &exynos_pcie_rc_root_ops;
 	pp->bridge->child_ops = &exynos_pcie_rc_child_ops;
+	pp->bridge->enable_device = exynos_pcie_rc_enable_device;
 
 	return 0;
 }
@@ -5120,6 +5131,13 @@ skip_sep_request_irq:
 
 	/* The controller sequences root-port power and PHY isolation itself. */
 	pm_runtime_forbid(&root_port->dev);
+
+	/*
+	 * The PCI core may now put a PCIe port into D3hot at system suspend.
+	 * The modem link stays up across suspend during a call, and this
+	 * driver expects the port to be in D0 whenever it powers the link.
+	 */
+	root_port->dev_flags |= PCI_DEV_FLAGS_NO_D3;
 	pci_dev_put(root_port);
 
 	// Reset this back to 36-bits
