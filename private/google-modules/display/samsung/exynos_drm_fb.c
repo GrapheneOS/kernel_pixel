@@ -640,6 +640,7 @@ exynos_disable_outputs(struct drm_device *dev, struct drm_atomic_state *old_stat
 		 */
 		bridge = drm_bridge_chain_get_first_bridge(encoder);
 		drm_atomic_bridge_chain_disable(bridge, old_state);
+		drm_bridge_put(bridge);
 	}
 
 	for_each_oldnew_crtc_in_state(old_state, crtc, old_crtc_state,
@@ -753,6 +754,7 @@ exynos_disable_outputs(struct drm_device *dev, struct drm_atomic_state *old_stat
 		}
 
 		drm_atomic_bridge_chain_post_disable(bridge, old_state);
+		drm_bridge_put(bridge);
 	}
 }
 
