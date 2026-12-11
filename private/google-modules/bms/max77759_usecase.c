@@ -462,6 +462,13 @@ static int gs101_pogo_vout_enable(struct max77759_usecase_data *uc_data,
 
 	pr_debug("%s: pogo_vout_en (%d)\n", __func__, enable);
 
+	/*
+	 * Do not start the boost for a switch that is described but is not
+	 * available. -ENOENT is a board without the switch.
+	 */
+	if (enable && uc_data->pogo_vout_en < 0 && uc_data->pogo_vout_en != -ENOENT)
+		return uc_data->pogo_vout_en;
+
 	ret = gs101_ext_mode(uc_data, enable ? EXT_MODE_OTG_5_0V : EXT_MODE_OFF);
 	if (ret == 0 && uc_data->pogo_vout_en > 0)
 		gpio_set_value_cansleep(uc_data->pogo_vout_en, enable);
@@ -1323,7 +1330,8 @@ static bool gs101_setup_usecases_done(struct max77759_usecase_data *uc_data)
 	       (uc_data->cpout_ctl != -EPROBE_DEFER) &&
 	       (uc_data->wlc_vbus_en != -EPROBE_DEFER) &&
 	       (uc_data->ext_bst_ctl != -EPROBE_DEFER) &&
-	       (uc_data->bst_sel != -EPROBE_DEFER);
+	       (uc_data->bst_sel != -EPROBE_DEFER) &&
+	       (uc_data->pogo_vout_en != -EPROBE_DEFER);
 
 	/* TODO: handle platform specific differences..
 	       uc_data->ls2_en != -EPROBE_DEFER &&
@@ -1417,10 +1425,26 @@ bool gs101_setup_usecases(struct max77759_usecase_data *uc_data,
 						     &uc_data->pogo_ovp_en_act_low);
 	}
 	if (uc_data->pogo_vout_en == -EPROBE_DEFER) {
-		uc_data->pogo_vout_en = of_get_named_gpio(node, "max77759,pogo-vout-sw-en", 0);
+		int gpio = of_get_named_gpio(node, "max77759,pogo-vout-sw-en", 0);
 
-		if (uc_data->pogo_vout_en >= 0)
-			gpio_set_value_cansleep(uc_data->pogo_vout_en, 0);
+		/*
+		 * Claim the switch as an output that starts low. gpiolib
+		 * rejects writes to a line it has not been told is an output.
+		 * Keep the error if the claim fails, so that the line is not
+		 * written and the pogo output is refused.
+		 */
+		if (gpio >= 0) {
+			int err = devm_gpio_request_one(&uc_data->client->dev, gpio,
+							GPIOF_OUT_INIT_LOW,
+							"pogo-vout-sw-en");
+
+			if (err) {
+				dev_err(&uc_data->client->dev,
+					"failed to request pogo-vout-sw-en gpio (%d)\n", err);
+				gpio = err;
+			}
+		}
+		uc_data->pogo_vout_en = gpio;
 	}
 
 	/* NBC workaround */

@@ -128,6 +128,9 @@ struct max77759_foreach_cb_data {
 
 	bool pogo_vin;	/* pogo ovp_en */
 	bool pogo_vout;	/* pogo 5v vout */
+	bool pogo_vout_off;	/* do not count votes for pogo 5v vout */
+	bool pogo_vout_dropped;	/* a vote for pogo 5v vout was not counted */
+	const char *fallback_reason;	/* of a counted vote, when some are not */
 
 	u8 reg;
 

@@ -463,6 +463,10 @@ static int max77759_foreach_callback(void *data, const char *reason,
 	struct max77759_foreach_cb_data *cb_data = data;
 	int mode = (long)vote; /* max77759_mode is an int election */
 
+	/* the trigger may be a vote that is not counted: note a counted one */
+	if (cb_data->pogo_vout_off && !cb_data->fallback_reason && mode != GBMS_POGO_VOUT)
+		cb_data->fallback_reason = reason;
+
 	switch (mode) {
 	/* Direct raw modes last come fist served */
 	case MAX77759_CHGR_MODE_ALL_OFF:
@@ -591,6 +595,11 @@ static int max77759_foreach_callback(void *data, const char *reason,
 		break;
 	/* pogo vout */
 	case GBMS_POGO_VOUT:
+		/* not counted while the switch cannot be used */
+		if (cb_data->pogo_vout_off) {
+			cb_data->pogo_vout_dropped = true;
+			break;
+		}
 		if (!cb_data->pogo_vout)
 			cb_data->reason = reason;
 		pr_debug("%s: POGO VOUT vote=%x\n", __func__, mode);
@@ -1031,6 +1040,17 @@ exit_done:
 
 static int max77759_wcin_is_valid(struct max77759_chgr_data *data);
 
+/* The pogo output cannot be provided while a switch that is described is not usable. */
+static bool max77759_pogo_vout_usable(struct max77759_chgr_data *data)
+{
+	struct max77759_usecase_data *uc_data = &data->uc_data;
+
+	if (!uc_data->init_done)
+		uc_data->init_done = gs101_setup_usecases(uc_data, data->dev->of_node);
+
+	return uc_data->pogo_vout_en >= 0 || uc_data->pogo_vout_en == -ENOENT;
+}
+
 /*
  * I am using a the comparator_none, need scan all the votes to determine
  * the actual.
@@ -1041,6 +1061,7 @@ static int max77759_mode_callback(struct gvotable_election *el,
 	struct max77759_chgr_data *data = gvotable_get_data(el);
 	const int from_use_case = data->uc_data.use_case;
 	struct max77759_foreach_cb_data cb_data = { 0 };
+	struct max77759_foreach_cb_data cb_seed;
 	const char *reason;
 	int use_case, ret;
 	bool nope, rerun = false;
@@ -1078,7 +1099,22 @@ static int max77759_mode_callback(struct gvotable_election *el,
 		  max77759_wcin_is_valid(data), data->wcin_input_suspend);
 
 	/* now scan all the reasons, accumulate in cb_data */
+	cb_seed = cb_data;
 	gvotable_election_for_each(el, max77759_foreach_callback, &cb_data);
+
+	/*
+	 * The pogo output needs its switch. While the switch cannot be used,
+	 * scan the votes again without the ones for the pogo output, so that
+	 * the remaining votes are served as if those had not been cast.
+	 */
+	if (cb_data.pogo_vout && !max77759_pogo_vout_usable(data)) {
+		dev_err_ratelimited(data->dev, "pogo output switch unavailable (%d)\n",
+				    data->uc_data.pogo_vout_en);
+		cb_data = cb_seed;
+		cb_data.pogo_vout_off = true;
+		gvotable_election_for_each(el, max77759_foreach_callback, &cb_data);
+		reason = cb_data.fallback_reason;
+	}
 
 	cb_data.wlc_rx = (cb_data.wlc_rx && !data->wcin_input_suspend) || data->wlc_spoof;
 
@@ -1087,8 +1123,15 @@ static int max77759_mode_callback(struct gvotable_election *el,
 	       !cb_data.otg_on && !cb_data.uno_on && !cb_data.wlc_tx &&
 	       !cb_data.wlc_rx && !cb_data.wlcin_off && !cb_data.chgin_off &&
 	       !cb_data.usb_wlc && !cb_data.pogo_vout && !cb_data.pogo_vin;
+	/* A fast role swap vote was served when it came with a pogo output vote. */
+	if (cb_data.pogo_vout_dropped && cb_data.frs_on)
+		nope = false;
 	if (nope) {
 		pr_debug("%s: nope callback\n", __func__);
+		/* only pogo output votes: publish what an empty election has */
+		if (cb_data.pogo_vout_dropped)
+			gvotable_election_set_result(el, "Default",
+						     (void *)GBMS_CHGR_MODE_STBY_ON);
 		goto unlock_done;
 	}
 
