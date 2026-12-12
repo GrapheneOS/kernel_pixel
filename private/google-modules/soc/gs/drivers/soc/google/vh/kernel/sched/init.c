@@ -448,6 +448,10 @@ static int vh_sched_init(void)
 	ret = register_trace_android_vh_use_amu_fie(android_vh_use_amu_fie_pixel_mod, NULL);
 	require_init_success("register_trace_android_vh_use_amu_fie", ret);
 
+	ret = register_trace_android_rvh_build_perf_domains(
+		android_rvh_build_perf_domains_pixel_mod, NULL);
+	require_init_success("register_trace_android_rvh_build_perf_domains", ret);
+
 	ret = register_trace_android_rvh_set_user_nice_locked(rvh_set_user_nice_locked_pixel_mod,
 		NULL);
 	require_init_success("register_trace_android_rvh_set_user_nice_locked", ret);
