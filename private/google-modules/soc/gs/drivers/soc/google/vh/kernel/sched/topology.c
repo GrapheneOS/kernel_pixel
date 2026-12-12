@@ -49,3 +49,9 @@ void android_vh_use_amu_fie_pixel_mod(void* data, bool *use_amu_fie)
 {
 	*use_amu_fie = false;
 }
+
+/* Keep the performance domains when the governor is not schedutil. */
+void android_rvh_build_perf_domains_pixel_mod(void *data, bool *eas_check)
+{
+	*eas_check = true;
+}
