@@ -4461,6 +4461,15 @@ static int exynos_pcie_rc_set_l1ss(int enable, struct dw_pcie_rp *pp, int id)
 		exynos_pcie->l1ss_ctrl_id_state &= ~(id);
 
 		if (exynos_pcie->l1ss_ctrl_id_state == 0) {
+			/* Clear L1 before enabling substates (PCIe r6.2, sec 5.5.4). */
+			if (pcie_capability_clear_word(exynos_pcie->ep_pci_dev,
+						       PCI_EXP_LNKCTL, PCI_EXP_LNKCTL_ASPM_L1) ||
+			    pcie_capability_clear_word(exynos_pcie->pci_dev,
+						       PCI_EXP_LNKCTL, PCI_EXP_LNKCTL_ASPM_L1)) {
+				spin_unlock_irqrestore(&exynos_pcie->conf_lock, flags);
+				return -EIO;
+			}
+
 			/* [RC & EP] enable L1SS & ASPM */
 			if (exynos_pcie->ep_device_type == EP_SAMSUNG_MODEM) {
 				dev_dbg(dev, "%s: #1 enalbe CP L1.2\n", __func__);
