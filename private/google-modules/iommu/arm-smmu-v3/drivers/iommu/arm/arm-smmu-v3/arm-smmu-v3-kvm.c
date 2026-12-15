@@ -48,6 +48,13 @@ static DEFINE_PER_CPU(local_lock_t, err_lock) = INIT_LOCAL_LOCK(err_lock);
 #define UNFINALIZED_DOMAIN		(-1)
 static struct hyp_shared_arm_smmu_telemetry *kvm_shared_arm_smmu_telemetry;
 /*
+ * Pre allocated pages that can be used from the EL2 part of the driver from atomic
+ * context, ideally used for page table pages for identity domains.
+ */
+static int atomic_pages;
+module_param(atomic_pages, int, 0);
+
+/*
  * Load pKVM SMMUv3 module, but without probing, so the kernel driver takes over
  * control over the SMMUs, this is useful during bring up, where we can have prebuilts
  * that can run with and without the module and can just be toggled from kernel cmdline.
@@ -1046,7 +1053,7 @@ static int kvm_arm_smmu_def_domain_type(struct device *dev)
 {
 	struct kvm_arm_smmu_master *master = dev_iommu_priv_get(dev);
 
-	if (master->idmapped)
+	if (master->idmapped && atomic_pages)
 		return IOMMU_DOMAIN_IDENTITY;
 	return 0;
 }
@@ -2054,9 +2061,67 @@ static int smmu_put_device(struct device *dev, void *data)
 	return 0;
 }
 
+static void smmu_determine_atomic_pages(void)
+{
+	struct sysinfo i;
+	unsigned long totalram_bytes;
 
+	/* Use value set on kernel command line */
+	if (atomic_pages)
+		return;
 
+	si_meminfo(&i);
+	totalram_bytes = i.totalram * i.mem_unit;
 
+	/* 8 GB devices */
+	if (totalram_bytes <= 8UL * SZ_1G)
+		atomic_pages = 4081;
+	/* 12 GB devices */
+	else if (totalram_bytes <= 12UL * SZ_1G)
+		atomic_pages = 5679;
+	/* >=16 GB devices */
+	else
+		atomic_pages = 7676;
+}
+
+static int smmu_alloc_atomic_mc(struct kvm_hyp_memcache *atomic_mc)
+{
+	int ret;
+#ifndef MODULE
+	u64 i;
+	phys_addr_t start, end;
+
+	/*
+	 * Allocate pages to cover mapping with PAGE_SIZE for all memory
+	 * Then allocate extra for 1GB of MMIO.
+	 * Add 10 extra pages as we map the rest with first level blocks
+	 * for PAGE_SIZE = 4KB, that should cover 5TB of address space.
+	 */
+	for_each_mem_range(i, &start, &end) {
+		atomic_pages += __hyp_pgtable_max_pages((end - start) >> PAGE_SHIFT);
+	}
+
+	atomic_pages += __hyp_pgtable_max_pages(SZ_1G >> PAGE_SHIFT) + 10;
+#else
+	smmu_determine_atomic_pages();
+#endif
+
+	/* Module didn't set that parameter. */
+	if (!atomic_pages)
+		return 0;
+
+	/* For PGD*/
+	ret = topup_hyp_memcache(atomic_mc, 1, 3);
+	if (ret)
+		return ret;
+	ret = topup_hyp_memcache(atomic_mc, atomic_pages, 0);
+	if (ret)
+		return ret;
+	pr_info("smmuv3: Allocated %d MiB for atomic usage\n",
+		(atomic_pages << PAGE_SHIFT) / SZ_1M);
+
+	return ret;
+}
 
 static int smmu_panic_err_dump(struct notifier_block *self,
 			       unsigned long v, void *p)
@@ -2161,6 +2226,7 @@ static int smmu_register_smmu(struct device *dev, void *data)
 
 static int kvm_arm_smmu_v3_init_drv(void)
 {
+	struct kvm_hyp_memcache atomic_mc;
 	int ret;
 
 	if (disable) {
@@ -2210,6 +2276,13 @@ static int kvm_arm_smmu_v3_init_drv(void)
 	kvm_hyp_arm_smmu_v3_smmus = kvm_arm_smmu_array;
 	kvm_hyp_arm_smmu_v3_count = kvm_arm_smmu_count;
 	kvm_hyp_smmu_last_err = kvm_arm_smmu_v3_err;
+
+	init_hyp_memcache(&atomic_mc);
+
+	ret = smmu_alloc_atomic_mc(&atomic_mc);
+	if (ret)
+		goto unregister_driver;
+
 	ret = __pkvm_topup_hyp_alloc(1);
 	if (ret)
 		goto unregister_driver;
@@ -2217,6 +2290,14 @@ static int kvm_arm_smmu_v3_init_drv(void)
 	ret = kvm_arm_smmu_v3_init_global_config();
 	if (ret)
 		goto unregister_driver;
+
+	if (atomic_pages) {
+		ret = kvm_iommu_init_atomic_pool(&atomic_mc);
+		if (ret) {
+			pr_err("pKVM SMMUv3 atomic pool initialization failed: %d\n", ret);
+			goto unregister_driver;
+		}
+	}
 
 	ret = kvm_iommu_register_hyp_ops(ksym_ref_addr_nvhe(smmu_ops), &hyp_drv_id);
 	if (ret) {
@@ -2304,7 +2385,7 @@ static int kvm_arm_smmu_v3_register(void)
 	if (!is_protected_kvm_enabled())
 		return 0;
 
-	return kvm_iommu_register_driver(&kvm_smmu_v3_ops, 1);
+	return kvm_iommu_register_driver(&kvm_smmu_v3_ops, 0);
 };
 
 /*
