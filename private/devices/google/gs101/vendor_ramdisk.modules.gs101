@@ -5,6 +5,7 @@ kernel/drivers/spi/spidev.ko
 kernel/drivers/i2c/i2c-dev.ko
 kernel/drivers/watchdog/softdog.ko
 kernel/drivers/perf/arm_dsu_pmu.ko
+kernel/drivers/android/binder/rust_binder.ko
 extra/private/google-modules/soc/gs/drivers/phy/samsung/phy-exynos-usbdrd-super.ko
 extra/private/google-modules/soc/gs/drivers/phy/samsung/phy-exynos-mipi-dsim.ko
 extra/private/google-modules/soc/gs/drivers/phy/samsung/phy-exynos-mipi.ko
