@@ -576,7 +576,7 @@ dhd_bus_is_aspm_enab_rc_ep(dhd_bus_t *bus)
 bool
 dhd_ptm_cfg_enable(dhd_bus_t *bus)
 {
-#ifdef CONFIG_PCIE_PTM
+#if defined(CONFIG_PCIE_PTM) && !defined(CONFIG_SOC_ZUMA)
 	int ret = 0;
 	u8 granularity = 0; /* init with unknown */
 #endif /* CONFIG_PCIE_PTM */
@@ -585,7 +585,7 @@ dhd_ptm_cfg_enable(dhd_bus_t *bus)
 		goto exit;
 	}
 
-#ifdef CONFIG_PCIE_PTM
+#if defined(CONFIG_PCIE_PTM) && !defined(CONFIG_SOC_ZUMA)
 	/* enable EP's PTM if RC supports */
 	ret = pci_enable_ptm(bus->dev, &granularity);
 	if (ret) {
