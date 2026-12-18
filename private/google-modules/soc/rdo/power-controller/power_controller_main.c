@@ -828,7 +828,8 @@ static int noop_resume_noirq_overwrite(struct device *dev)
 
 	dev_dbg(dev, "Skipping power_domain resume_noirq call for the device.");
 
-	if (device_wakeup_path(dev) && genpd_is_active_wakeup(genpd))
+	if (device_awake_path(dev) && genpd_is_active_wakeup(genpd) &&
+	    !device_out_band_wakeup(dev))
 		return __pm_generic_resume_noirq(dev);
 
 	genpd_lock(genpd);
