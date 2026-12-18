@@ -320,6 +320,7 @@
 			#power-domain-cells = <0>;
 			pm-resource-id = <SYSPM_RESOURCE_SID_LPB_TPU>;
 			mbfs-node-name = "tpu.v";
+			active-wakeup;
 			no-auto-resume;
 		};
 
