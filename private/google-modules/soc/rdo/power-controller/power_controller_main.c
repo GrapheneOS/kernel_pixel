@@ -765,13 +765,78 @@ static int parse_pd_attributes(struct power_domain *pd,
 	return NO_ERROR;
 }
 
-static int noop_resume_noirq_overwrite(struct device *dev)
+static struct generic_pm_domain *dev_to_genpd(struct device *dev)
+{
+	if (IS_ERR_OR_NULL(dev->pm_domain))
+		return ERR_PTR(-EINVAL);
+
+	return pd_to_genpd(dev->pm_domain);
+}
+
+#define genpd_is_active_wakeup(genpd)	(genpd->flags & GENPD_FLAG_ACTIVE_WAKEUP)
+
+/*
+ * This definition is internal to the kernel's drivers/pmdomain/core.c, so we
+ * can't reference it directly. It's important it matches the kernel's
+ * implementation exactly.
+ */
+struct genpd_lock_ops {
+	void (*lock)(struct generic_pm_domain *genpd);
+	void (*lock_nested)(struct generic_pm_domain *genpd, int depth);
+	int (*lock_interruptible)(struct generic_pm_domain *genpd);
+	void (*unlock)(struct generic_pm_domain *genpd);
+};
+
+static void genpd_lock(struct generic_pm_domain *genpd)
+{
+	genpd->lock_ops->lock(genpd);
+}
+
+static void genpd_unlock(struct generic_pm_domain *genpd)
+{
+	genpd->lock_ops->unlock(genpd);
+}
+
+/* This is exported, but not in the GKI symbol list. Imitate it for now. */
+static int __pm_generic_resume_noirq(struct device *dev)
 {
 	const struct dev_pm_ops *pm = dev->driver ? dev->driver->pm : NULL;
 
+	return pm && pm->resume_noirq ? pm->resume_noirq(dev) : 0;
+}
+
+/*
+ * We have chosen to override genpd_resume_noirq()/genpd_finish_resume() for
+ * 'no-auto-resume' domains to optimize system-resume behaviors. Specifically:
+ *
+ *  1) we try to imitate most of what it does; but
+ *  2) we omit actually resuming (genpd_sync_power_on(), genpd_start_dev()) the
+ *     domain. We expect it to resume at a later time via runtime-PM.
+ *
+ * This invites pitfalls, in case we don't do #1 correctly. (For instance, it's
+ * important to manage suspended_count carefully.)
+ *
+ * This function attempts to match the structure of genpd_finish_resume(), so
+ * that it's easier to review any discrepancies over time.
+ */
+static int noop_resume_noirq_overwrite(struct device *dev)
+{
+	struct generic_pm_domain *genpd = dev_to_genpd(dev);
+
+	if (IS_ERR(genpd))
+		return -EINVAL;
+
 	dev_dbg(dev, "Skipping power_domain resume_noirq call for the device.");
 
-	return pm && pm->resume_noirq ? pm->resume_noirq(dev) : 0;
+	if (device_awake_path(dev) && genpd_is_active_wakeup(genpd) &&
+	    !device_out_band_wakeup(dev))
+		return __pm_generic_resume_noirq(dev);
+
+	genpd_lock(genpd);
+	genpd->suspended_count--;
+	genpd_unlock(genpd);
+
+	return __pm_generic_resume_noirq(dev);
 }
 
 static void unregister_power_domains(struct platform_device *pdev, int count)
