@@ -16674,6 +16674,24 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 	}
 
 	if (assoc_info.req_len) {
+		u32 req_hdr_len = sizeof(struct dot11_assoc_req);
+		u32 req_ie_len;
+
+		if (assoc_info.flags & WLC_ASSOC_REQ_IS_REASSOC)
+			req_hdr_len += ETHER_ADDR_LEN;
+		if (assoc_info.req_len < req_hdr_len ||
+		    assoc_info.req_len > (u32)WL_EXTRA_BUF_MAX) {
+			WL_ERR(("invalid req_len %u (hdr %u, max %u)\n",
+				assoc_info.req_len, req_hdr_len,
+				(u32)WL_EXTRA_BUF_MAX));
+			return BCME_BADLEN;
+		}
+		req_ie_len = assoc_info.req_len - req_hdr_len;
+		if (req_ie_len > MAX_REQ_LINE) {
+			WL_ERR(("IE size %u above max %u size\n",
+				req_ie_len, (u32)MAX_REQ_LINE));
+			return BCME_BADLEN;
+		}
 		bzero(cfg->extra_buf, WL_EXTRA_BUF_MAX);
 		err = wldev_iovar_getbuf(ndev, "assoc_req_ies", NULL, 0, cfg->extra_buf,
 			assoc_info.req_len, NULL);
@@ -16681,23 +16699,8 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 			WL_ERR(("could not get assoc req (%d)\n", err));
 			return err;
 		}
-		if (assoc_info.req_len < sizeof(struct dot11_assoc_req)) {
-			WL_ERR(("req_len %d lessthan %d \n", assoc_info.req_len,
-				(int)sizeof(struct dot11_assoc_req)));
-			return BCME_BADLEN;
-		}
-		conn_info->req_ie_len = (uint32)(assoc_info.req_len
-						- sizeof(struct dot11_assoc_req));
-		if (assoc_info.flags & WLC_ASSOC_REQ_IS_REASSOC) {
-			conn_info->req_ie_len -= ETHER_ADDR_LEN;
-		}
-		if (conn_info->req_ie_len <= MAX_REQ_LINE) {
-			memcpy(conn_info->req_ie, cfg->extra_buf, conn_info->req_ie_len);
-		} else {
-			WL_ERR(("IE size %d above max %d size \n",
-				conn_info->req_ie_len, MAX_REQ_LINE));
-			return err;
-		}
+		conn_info->req_ie_len = req_ie_len;
+		memcpy(conn_info->req_ie, cfg->extra_buf, conn_info->req_ie_len);
 		sec = wl_read_prof(cfg, ndev, WL_PROF_SEC);
 		/* Update security wpa_auth for seamless roam, wpa_auth was earlier set to 0 */
 		if (sec->wpa_auth == 0) {
@@ -16709,6 +16712,23 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 	}
 
 	if (assoc_info.resp_len) {
+		u32 resp_ie_len;
+
+		if (assoc_info.resp_len < sizeof(struct dot11_assoc_resp) ||
+		    assoc_info.resp_len > (u32)WL_EXTRA_BUF_MAX) {
+			WL_ERR(("invalid resp_len %u (hdr %zu, max %u)\n",
+				assoc_info.resp_len,
+				sizeof(struct dot11_assoc_resp),
+				(u32)WL_EXTRA_BUF_MAX));
+			return BCME_BADLEN;
+		}
+		resp_ie_len = assoc_info.resp_len -
+			(u32)sizeof(struct dot11_assoc_resp);
+		if (resp_ie_len > MAX_REQ_LINE) {
+			WL_ERR(("IE size %u above max %u size\n",
+				resp_ie_len, (u32)MAX_REQ_LINE));
+			return BCME_BADLEN;
+		}
 		bzero(cfg->extra_buf, WL_EXTRA_BUF_MAX);
 		err = wldev_iovar_getbuf(ndev, "assoc_resp_ies", NULL, 0, cfg->extra_buf,
 			assoc_info.resp_len, NULL);
@@ -16716,20 +16736,8 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 			WL_ERR(("could not get assoc resp (%d)\n", err));
 			return err;
 		}
-		if (assoc_info.resp_len < sizeof(struct dot11_assoc_resp)) {
-			WL_ERR(("resp_len %d is lessthan %d \n", assoc_info.resp_len,
-				(int)sizeof(struct dot11_assoc_resp)));
-			return BCME_BADLEN;
-		}
-		conn_info->resp_ie_len = assoc_info.resp_len -
-				(uint32)sizeof(struct dot11_assoc_resp);
-		if (conn_info->resp_ie_len <= MAX_REQ_LINE) {
-			memcpy(conn_info->resp_ie, cfg->extra_buf, conn_info->resp_ie_len);
-		} else {
-			WL_ERR(("IE size %d above max %d size \n",
-				conn_info->resp_ie_len, MAX_REQ_LINE));
-			return BCME_BADLEN;
-		}
+		conn_info->resp_ie_len = resp_ie_len;
+		memcpy(conn_info->resp_ie, cfg->extra_buf, conn_info->resp_ie_len);
 
 #if defined(DHD_DSCP_POLICY)
 		/* Look for vendor-specific WFA Capabilities IE in the assoc response */
