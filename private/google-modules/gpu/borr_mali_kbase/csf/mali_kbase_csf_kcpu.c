@@ -951,10 +951,10 @@ static void kbase_kcpu_cqs_set_process(struct kbase_device *kbdev,
 			evt[BASEP_EVENT32_ERR_OFFSET / sizeof(u32)] = queue->has_error;
 			/* Set to signaled */
 			evt[BASEP_EVENT32_VAL_OFFSET / sizeof(u32)]++;
-			kbase_phy_alloc_mapping_put(queue->kctx, mapping);
 
 			KBASE_KTRACE_ADD_CSF_KCPU(kbdev, KCPU_CQS_SET, queue, cqs_set->objs[i].addr,
 						  evt[BASEP_EVENT32_ERR_OFFSET / sizeof(u32)]);
+			kbase_phy_alloc_mapping_put(queue->kctx, mapping);
 		}
 	}
 

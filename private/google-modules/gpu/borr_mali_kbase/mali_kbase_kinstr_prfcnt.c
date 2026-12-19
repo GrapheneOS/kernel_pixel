@@ -32,6 +32,7 @@
 #include <linux/fs.h>
 #include <linux/hrtimer.h>
 #include <linux/log2.h>
+#include <linux/math64.h>
 #include <linux/mm.h>
 #include <linux/mutex.h>
 #include <linux/poll.h>
@@ -48,6 +49,11 @@
  * (equivalent to 10KHz)
  */
 #define DUMP_INTERVAL_MIN_NS (100 * NSEC_PER_USEC)
+
+/* Upper bound for periodic dump intervals to prevent u64 timestamp addition
+ * wraparound and negative ktime_t deltas in hrtimer_start().
+ */
+#define DUMP_INTERVAL_MAX_NS ((u64)S64_MAX / 2)
 
 /* The maximum allowed buffers per client */
 #define MAX_BUFFER_COUNT 32
@@ -192,7 +198,7 @@ struct kbase_kinstr_prfcnt_client {
 	struct list_head node;
 	struct mutex cmd_sync_lock;
 	u64 next_dump_time_ns;
-	u32 dump_interval_ns;
+	u64 dump_interval_ns;
 	u32 sample_flags;
 	bool active;
 	struct kbase_kinstr_prfcnt_client_config config;
@@ -271,7 +277,7 @@ static __poll_t kbasep_kinstr_prfcnt_hwcnt_reader_poll(struct file *filp,
  * Return: 0 if interval is 0 (i.e. a non-periodic client), or the next dump
  *         time that occurs after cur_ts_ns.
  */
-static u64 kbasep_kinstr_prfcnt_next_dump_time_ns(u64 cur_ts_ns, u32 interval)
+static u64 kbasep_kinstr_prfcnt_next_dump_time_ns(u64 cur_ts_ns, u64 interval)
 {
 	/* Non-periodic client */
 	if (interval == 0)
@@ -283,9 +289,7 @@ static u64 kbasep_kinstr_prfcnt_next_dump_time_ns(u64 cur_ts_ns, u32 interval)
 	 * regardless of when they were started, allowing the worker to be
 	 * scheduled less frequently.
 	 */
-	do_div(cur_ts_ns, interval);
-
-	return (cur_ts_ns + 1) * interval;
+	return (div64_u64(cur_ts_ns, interval) + 1) * interval;
 }
 
 /**
@@ -1697,7 +1701,8 @@ static int kbasep_kinstr_prfcnt_parse_setup(struct kbase_kinstr_prfcnt_context *
 					config->period_ns = DUMP_INTERVAL_MIN_NS;
 				}
 
-				if (config->period_ns == 0)
+				if (config->period_ns == 0 ||
+				    config->period_ns > DUMP_INTERVAL_MAX_NS)
 					err = -EINVAL;
 			}
 			break;

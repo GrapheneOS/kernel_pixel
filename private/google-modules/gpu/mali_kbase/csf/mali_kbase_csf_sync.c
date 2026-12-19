@@ -394,7 +394,7 @@ static void kbasep_csf_sync_kcpu_print_queue(struct kbase_context *kctx,
 		}
 
 		length += scnprintf(buffer + length, CSF_SYNC_DUMP_SIZE - length, "\n");
-		kbasep_print(kbpr, buffer);
+		kbasep_puts(kbpr, buffer);
 	}
 
 	mutex_unlock(&queue->lock);
