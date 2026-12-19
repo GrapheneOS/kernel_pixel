@@ -140,7 +140,9 @@ def device_build(
         base_kunit_modules = []
         base_ddk_uapi_headers = []
         base_vendor_ramdisk_modules_lists = []
-        base_system_dlkm_modules_blocklists = []
+        base_system_dlkm_modules_blocklists = [
+            "//private/devices/google/common/kleaf/files:system_dlkm.blocklist.common",
+        ]
         base_vendor_dlkm_modules_blocklists = []
         base_insmod_cfgs = []
 
