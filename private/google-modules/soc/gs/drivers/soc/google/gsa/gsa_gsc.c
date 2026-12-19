@@ -129,6 +129,7 @@ out:
 static int gsc_nos_call(struct gsc_state *s, unsigned int cmd, unsigned long arg)
 {
 	int ret;
+	u32 max_reply_len;
 	struct gsc_ioc_nos_call_req nos_req;
 	u32 req[GSC_NOS_CALL_ARGC];
 	u32 rsp[GSC_NOS_CALL_RSP_ARGC];
@@ -151,6 +152,8 @@ static int gsc_nos_call(struct gsc_state *s, unsigned int cmd, unsigned long arg
 	if ((nos_req.arg_len > s->bbuf_sz) || (nos_req.reply_len > s->bbuf_sz))
 		return -E2BIG;
 
+	max_reply_len = nos_req.reply_len;
+
 	mutex_lock(&s->bbuf_lock);
 	if (nos_req.arg_len) {
 		/* copy in data */
@@ -168,17 +171,28 @@ static int gsc_nos_call(struct gsc_state *s, unsigned int cmd, unsigned long arg
 	req[GSC_NOS_CALL_ARGS_LEN_IDX] = nos_req.arg_len;
 	req[GSC_NOS_CALL_REPLY_ADDR_LO_IDX] = (u32)(s->bbuf_da);
 	req[GSC_NOS_CALL_REPLY_ADDR_HI_IDX] = (u32)(s->bbuf_da >> 32);
-	req[GSC_NOS_CALL_REPLY_SIZE_IDX] = nos_req.reply_len;
+	req[GSC_NOS_CALL_REPLY_SIZE_IDX] = max_reply_len;
 
 	ret = gsa_send_cmd(s->dev->parent, GSA_MB_CMD_GSC_NOS_CALL,
 			   req, GSC_NOS_CALL_ARGC,
 			   rsp, GSC_NOS_CALL_RSP_ARGC);
 	if (ret < 0)
 		goto out;
+	if (ret != GSC_NOS_CALL_RSP_ARGC) {
+		dev_err(s->dev, "nos_call: unexpected response argc %d\n", ret);
+		ret = -EIO;
+		goto out;
+	}
 
 	/* get nos_call status and reply data size */
 	nos_req.call_status = rsp[GSC_NOS_CALL_RSP_STATUS_IDX];
 	nos_req.reply_len = rsp[GSC_NOS_CALL_RSP_REPLY_LEN_IDX];
+	if (nos_req.reply_len > max_reply_len) {
+		dev_err(s->dev, "nos_call: reply length %u exceeds buffer %u\n",
+			nos_req.reply_len, max_reply_len);
+		ret = -EOVERFLOW;
+		goto out;
+	}
 
 	/* copy out nos_req to caller */
 	if (copy_to_user((void __user *)arg, &nos_req, sizeof(nos_req))) {

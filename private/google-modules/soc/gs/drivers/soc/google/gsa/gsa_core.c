@@ -637,13 +637,18 @@ static long gsa_cdev_handle_load_app(struct gsa_dev_state *s, unsigned long arg)
 {
 	struct gsa_ioc_load_app_req req;
 	u32 gsa_mbox_req[APP_PKG_LOAD_REQ_ARGC];
-	dma_addr_t outbuf_dma;
+	dma_addr_t outbuf_dma = DMA_MAPPING_ERROR;
 	void *outbuf_va = NULL;
 	int rc = 0;
 
 	if (copy_from_user(&req, (const void __user *)arg, sizeof(req))) {
 		dev_err(s->dev, "load_app failed to copy request from user space.\n");
 		return -EFAULT;
+	}
+
+	if (!req.len) {
+		dev_err(s->dev, "load_app received zero-length request.\n");
+		return -EINVAL;
 	}
 
 	/* Allocate physically contiguous memory needed by GSA app loader. */
@@ -672,7 +677,7 @@ static long gsa_cdev_handle_load_app(struct gsa_dev_state *s, unsigned long arg)
 	}
 
 out:
-	if (outbuf_dma)
+	if (!dma_mapping_error(s->dev, outbuf_dma))
 		dma_unmap_single(s->dev, outbuf_dma, req.len, DMA_TO_DEVICE);
 	kfree(outbuf_va);
 	return rc;
