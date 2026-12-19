@@ -16660,6 +16660,9 @@ wl_bss_roaming_done(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 			if (!roam_info.links[link_id].bss) {
 				WL_ERR(("null bss for BSSID " MACDBG "\n", MAC2STRDBG((const u8*)(
 					&mld_netinfo->mlinfo.links[link_id].peer_link_addr))));
+				for_each_valid_link(&roam_info, link_id) {
+					CFG80211_PUT_BSS(wiphy, roam_info.links[link_id].bss);
+				}
 				err = BCME_ERROR;
 				goto fail;
 			}
@@ -16972,6 +16975,9 @@ wl_fillup_conn_resp_params(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 			if (!resp_params->links[link_id].bss && (status == WLAN_STATUS_SUCCESS)) {
 				WL_ERR(("null bss for BSSID " MACDBG "\n", MAC2STRDBG((const u8*)(
 					&mld_netinfo->mlinfo.links[link_id].peer_link_addr))));
+				for_each_valid_link(resp_params, link_id) {
+					CFG80211_PUT_BSS(wiphy, resp_params->links[link_id].bss);
+				}
 				return BCME_ERROR;
 			}
 		}
