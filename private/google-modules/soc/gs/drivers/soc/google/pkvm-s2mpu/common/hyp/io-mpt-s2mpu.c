@@ -70,8 +70,10 @@ static void __set_smpt_range_slow(u32 *smpt, size_t start_gb_byte,
 		/* Modify the corresponding word. */
 		val = READ_ONCE(smpt[word_idx]);
 		for (i = first_elem; i <= last_elem; i++) {
-			val &= ~(MPT_PROT_MASK << (i * MPT_PROT_BITS + MPT_ACCESS_SHIFT));
-			val |= prot << (i * MPT_PROT_BITS + MPT_ACCESS_SHIFT);
+			u32 shift = i * MPT_PROT_BITS + MPT_ACCESS_SHIFT;
+
+			val &= ~((u32)MPT_PROT_MASK << shift);
+			val |= (u32)prot << shift;
 		}
 		WRITE_ONCE(smpt[word_idx], val);
 

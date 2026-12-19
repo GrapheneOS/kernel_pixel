@@ -403,7 +403,9 @@ static_assert(SMPT_GRAN <= PAGE_SIZE);
  * (the MMIO registers are read only, with reset value MPT_PROT_NONE).
  */
 #define for_each_gb_in_range(i, first, last) \
-	for ((i) = (first); (i) <= (last) && (i) < NR_GIGABYTES; \
+	for ((i) = (first), (i) = ((i) >= RO_GIGABYTES_FIRST && (i) <= RO_GIGABYTES_LAST) ? \
+	     RO_GIGABYTES_LAST + 1 : (i); \
+	     (i) <= (last) && (i) < NR_GIGABYTES; \
 	     (i) = (((i) + 1 == RO_GIGABYTES_FIRST) ? RO_GIGABYTES_LAST : (i)) + 1)
 
 #define for_each_gb(i)			for_each_gb_in_range(i, 0, NR_GIGABYTES - 1)
