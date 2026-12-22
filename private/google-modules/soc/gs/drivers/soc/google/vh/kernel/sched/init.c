@@ -497,10 +497,6 @@ static int vh_sched_init(void)
 	sysctl_sched_features &= ~(1UL << __SCHED_FEAT_TTWU_QUEUE);
 	static_key_disable(&sched_feat_keys[__SCHED_FEAT_TTWU_QUEUE]);
 
-	// Enable NEXT_BUDDY
-	sysctl_sched_features |= (1UL << __SCHED_FEAT_NEXT_BUDDY);
-	static_key_enable(&sched_feat_keys[__SCHED_FEAT_NEXT_BUDDY]);
-
 	pr_info("vh_sched driver initialized! :D\n");
 	return 0;
 }
