@@ -1483,6 +1483,8 @@ static int ufs_google_lga_set_dma_mask(struct ufs_hba *hba)
 
 static int ufs_google_apply_dev_quirks(struct ufs_hba *hba)
 {
+	struct ufs_google_host *host = ufshcd_get_variant(hba);
+
 	/*
 	 * The purpose of this function is to customize UFS device behavior by
 	 * setting hba->dev_quirks and/or by calling ufshcd_dme_set(). Disable
@@ -1499,7 +1501,13 @@ static int ufs_google_apply_dev_quirks(struct ufs_hba *hba)
 	 * crash. Calling that function is only safe after LUN scanning
 	 * completed. TODO(b/412982589): analyze why UFS command timeouts occur
 	 * with AHIT enabled in SDB mode.
+	 *
+	 * Since 6.13 the core enables MCQ after the first call, so the check
+	 * above does not see it. Save the timer for
+	 * ufs_google_config_multi_interrupt().
 	 */
+	if (ufshcd_is_auto_hibern8_supported(hba))
+		host->mcq_ahit = hba->ahit;
 	hba->ahit = 0;
 	ufshcd_writel(hba, hba->ahit, REG_AUTO_HIBERNATE_IDLE_TIMER);
 	hba->quirks |= UFSHCD_QUIRK_BROKEN_AUTO_HIBERN8;
@@ -2853,6 +2861,17 @@ static int ufs_google_config_multi_interrupt(struct ufs_hba *hba)
 	irq_handler_t ufshcd_intr = NULL;
 	irq_handler_t ufshcd_threaded_intr = NULL;
 	int ret, i;
+
+	/*
+	 * The core only calls this after allocating the MCQ resources. Undo
+	 * ufs_google_apply_dev_quirks() once, so that a later reset keeps a
+	 * timer set through sysfs.
+	 */
+	if (host->mcq_ahit) {
+		hba->ahit = host->mcq_ahit;
+		hba->quirks &= ~UFSHCD_QUIRK_BROKEN_AUTO_HIBERN8;
+		host->mcq_ahit = 0;
+	}
 
 	if (device_property_read_bool(hba->dev, "google,skip-mcq-multi-intr"))
 		return -EOPNOTSUPP;
