@@ -181,6 +181,7 @@ struct ufs_google_host {
 	bool pm_request_active;
 	bool pm_set;
 	bool mcq_cleanup_ah8_was_enabled;
+	u32 mcq_ahit;
 	int mcq_cleanup_count;
 
 	/* dts properties */
