@@ -41,7 +41,6 @@
 #include "edgetpu-usr.h"
 #include "edgetpu-wakelock.h"
 #include "edgetpu.h"
-#include "mm-backport.h"
 
 #ifdef EDGETPU_HAS_P2P_MAILBOX
 #include "edgetpu-p2p-mailbox.h"
