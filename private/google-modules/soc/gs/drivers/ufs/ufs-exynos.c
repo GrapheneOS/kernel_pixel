@@ -1154,10 +1154,19 @@ static void __check_int_errors(void *data, struct ufs_hba *hba,
 	hci_writel(handle, AH8_ERR_REPORT_UE, HCI_VENDOR_SPECIFIC_IS);
 }
 
+static void exynos_ufs_use_threaded_intr(void *data, struct ufs_hba *hba,
+					 bool *use_threaded)
+{
+	/* Waking a thread for each interrupt slows down the single queue. */
+	*use_threaded = false;
+}
+
 static void exynos_ufs_register_vendor_hooks(void)
 {
 	register_trace_android_vh_ufs_check_int_errors(__check_int_errors,
 						       NULL);
+	register_trace_android_vh_ufs_use_threaded_intr(
+			exynos_ufs_use_threaded_intr, NULL);
 }
 
 /*
