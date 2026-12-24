@@ -346,8 +346,8 @@ int syna_tcm_parse_touch_report(struct tcm_dev *tcm_dev,
 				return retval;
 			}
 			if (data >= MAX_NUM_OBJECTS) {
-				LOGE("Invalid object index %d\n", data);
-				return _EINVAL;
+				LOGD("Stop at object index %d\n", data);
+				goto exit;
 			}
 			obj = data;
 			touch_data->obji = data;
