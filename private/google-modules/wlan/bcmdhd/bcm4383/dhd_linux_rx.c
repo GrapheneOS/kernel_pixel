@@ -161,6 +161,9 @@
 
 #ifdef ENABLE_DHD_GRO
 #include <net/sch_generic.h>
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
+#include <net/tcx.h>
+#endif /* LINUX_VERSION_CODE >= 6.6.0 */
 #endif /* ENABLE_DHD_GRO */
 
 #ifdef FIX_CPU_MIN_CLOCK
@@ -376,6 +379,10 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 #ifdef ENABLE_DHD_GRO
 	bool dhd_gro_enable = TRUE;
 	struct Qdisc *qdisc = NULL;
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
+	struct bpf_mprog_entry *entry;
+	BCM_REFERENCE(entry);
+#endif /* LINUX_VERSION_CODE >= 6.6.0 */
 #endif /* ENABLE_DHD_GRO */
 
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
@@ -401,7 +408,9 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 				if (qdisc != NULL && (qdisc->flags & TCQ_F_INGRESS)) {
 #ifdef CONFIG_NET_CLS_ACT
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
-					if (ifp->net->tcx_ingress != NULL)
+					entry = rcu_dereference(ifp->net->tcx_ingress);
+					if (entry && (bpf_mprog_total(entry) ||
+						rcu_dereference(tcx_entry(entry)->miniq)))
 #elif (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
 					if (ifp->net->miniq_ingress != NULL)
 #elif (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0))
