@@ -613,6 +613,10 @@ dhd_dump_wsc_message(dhd_pub_t *dhd, int ifidx, uint8 *pktdata,
 		uint16 msglen;
 		uint16 wsc_data_len = (uint16)(eap_len - EAP_HDR_LEN - EAP_WSC_DATA_OFFSET);
 		bcm_xtlv_opts_t opt = BCM_XTLV_OPTION_IDBE | BCM_XTLV_OPTION_LENBE;
+		uint32 hdr_len = (uint32)(tlv_buf - pktdata);
+
+		/* the length in the frame can exceed what was received */
+		wsc_data_len = MIN(wsc_data_len, pktlen - MIN(pktlen, hdr_len));
 
 		msg = bcm_get_data_from_xtlv_buf(tlv_buf, wsc_data_len,
 			WSC_ATTR_MSG, &msglen, opt);
