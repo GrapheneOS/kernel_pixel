@@ -543,6 +543,12 @@ dhd_dscp_policy_process_vsaf(struct bcm_cfg80211 *cfg, struct net_device *dev,
 				}
 			}
 
+			/* the policy attribute is mandatory */
+			if (policy_attr == NULL) {
+				ret_val = BCME_BADARG;
+				goto done;
+			}
+
 			/* Find the DSCP TCLAS attribute */
 			tclas_attr = (dscp_policy_tclas_attr_t *)
 			        bcm_parse_tlvs(mgmt_ie->data, attr_len, DSCP_POLICY_TCLAS_ATTR);
