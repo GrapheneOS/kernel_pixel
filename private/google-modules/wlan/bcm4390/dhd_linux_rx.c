@@ -157,6 +157,9 @@
 
 #ifdef ENABLE_DHD_GRO
 #include <net/sch_generic.h>
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
+#include <net/tcx.h>
+#endif /* LINUX_VERSION_CODE >= 6.6.0 */
 #endif /* ENABLE_DHD_GRO */
 
 #ifdef FIX_CPU_MIN_CLOCK
@@ -372,6 +375,10 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 #ifdef ENABLE_DHD_GRO
 	bool dhd_gro_enable = TRUE;
 	struct Qdisc *qdisc = NULL;
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
+	struct bpf_mprog_entry *entry;
+	BCM_REFERENCE(entry);
+#endif /* LINUX_VERSION_CODE >= 6.6.0 */
 #endif /* ENABLE_DHD_GRO */
 
 	DHD_TRACE(("%s: Enter\n", __FUNCTION__));
@@ -382,18 +389,24 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 	if (ifidx < DHD_MAX_IFS) {
 		ifp = dhd->iflist[ifidx];
 		if (ifp && ifp->net->qdisc) {
+			struct netdev_queue *rxq;
+
 			if (ifp->net->qdisc->ops->cl_ops) {
 				dhd_gro_enable = FALSE;
 				DHD_TRACE(("%s: disable sw gro becasue of"
 						" qdisc tx traffic control\n", __FUNCTION__));
 			}
 
-			if (dev_ingress_queue(ifp->net)) {
-				qdisc = dev_ingress_queue(ifp->net)->qdisc_sleeping;
+			rcu_read_lock();
+			rxq = dev_ingress_queue_rcu(ifp->net);
+			if (rxq) {
+				qdisc = rxq->qdisc_sleeping;
 				if (qdisc != NULL && (qdisc->flags & TCQ_F_INGRESS)) {
 #ifdef CONFIG_NET_CLS_ACT
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0))
-					if (ifp->net->tcx_ingress != NULL)
+					entry = rcu_dereference(ifp->net->tcx_ingress);
+					if (entry && (bpf_mprog_total(entry) ||
+						rcu_dereference(tcx_entry(entry)->miniq)))
 #elif (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
 					if (ifp->net->miniq_ingress != NULL)
 #elif (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0))
@@ -407,6 +420,7 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 #endif /* CONFIG_NET_CLS_ACT */
 				}
 			}
+			rcu_read_unlock();
 		}
 	}
 #ifdef DHD_GRO_ENABLE_HOST_CTRL
