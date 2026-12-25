@@ -102,11 +102,11 @@ static INLINE void dhd_rx_pkt_dump(dhd_pub_t *dhdp, int ifidx,
 
 /* DHCP packet dump */
 #ifdef DHD_DHCP_DUMP
-extern void dhd_dhcp_dump(dhd_pub_t *dhdp, int ifidx, uint8 *pktdata, bool tx,
-	uint32 *pkthash, uint16 *pktfate);
+extern void dhd_dhcp_dump(dhd_pub_t *dhdp, int ifidx, uint8 *pktdata, uint32 pktlen,
+	bool tx, uint32 *pkthash, uint16 *pktfate);
 #else
 static INLINE void dhd_dhcp_dump(dhd_pub_t *dhdp, int ifidx,
-	uint8 *pktdata, bool tx, uint32 *pkthash, uint16 *pktfate) { }
+	uint8 *pktdata, uint32 pktlen, bool tx, uint32 *pkthash, uint16 *pktfate) { }
 #endif /* DHD_DHCP_DUMP */
 
 /* DNS packet dump */
