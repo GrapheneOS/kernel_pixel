@@ -579,6 +579,8 @@ dhd_dscp_policy_process_vsaf(struct bcm_cfg80211 *cfg, struct net_device *dev,
 				goto done;
 			}
 
+			/* leave out the elements skipped to reach this one */
+			buf_len -= (uint)((uint8 *)mgmt_ie - buf);
 			if ((mgmt_ie = (qos_mgmt_ie_t *)
 			     bcm_next_tlv((const bcm_tlv_t *) mgmt_ie, &buf_len)) == NULL) {
 				break;
