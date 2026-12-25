@@ -977,11 +977,12 @@ static const int dhcp_types_stat[MAX_DHCP_TYPES_STAT] = {
 #endif /* DHD_STATUS_LOGGING */
 
 void
-dhd_dhcp_dump(dhd_pub_t *dhdp, int ifidx, uint8 *pktdata, bool tx,
+dhd_dhcp_dump(dhd_pub_t *dhdp, int ifidx, uint8 *pktdata, uint32 pktlen, bool tx,
 	uint32 *pkthash, uint16 *pktfate)
 {
 	bootp_fmt_t *b = (bootp_fmt_t *)&pktdata[ETHER_HDR_LEN];
-	uint8 *ptr, *opt, *end = (uint8 *) b + ntohs(b->iph.tot_len);
+	/* the length in the IP header can exceed what was received */
+	uint8 *ptr, *opt, *end = MIN((uint8 *) b + ntohs(b->iph.tot_len), pktdata + pktlen);
 	uint8 dhcp_type = 0;
 	int len, opt_len;
 	char *ifname = NULL, *typestr = NULL, *opstr = NULL;
