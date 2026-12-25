@@ -25194,14 +25194,28 @@ wl_handle_wps_states(struct net_device *ndev, u8 *pkt, u16 len, bool direction)
 	if (eapol_type == EAP_PACKET) {
 		wl_eap_header_t *eap;
 
-		if (len > sizeof(*eap)) {
+		/* EAP Success/Failure (RFC3748) is only code+id+length, no type byte;
+		 * require just that much to safely read eap->code below
+		 */
+		if (len >= (ETHER_HDR_LEN + EAPOL_HDR_LEN + OFFSETOF(wl_eap_header_t, type))) {
 			eap = (wl_eap_header_t *)(pkt + ETHER_HDR_LEN + EAPOL_HDR_LEN);
-			if (eap->type == EAP_EXPANDED_TYPE) {
+			/* only safe to read eap->type/expanded fields once the full
+			 * typed header is actually present in the skb
+			 */
+			if ((len >= (ETHER_HDR_LEN + EAPOL_HDR_LEN + sizeof(*eap))) &&
+				(eap->type == EAP_EXPANDED_TYPE)) {
 				wl_eap_exp_t *exp = (wl_eap_exp_t *)eap->data;
-				if (eap->length > EAP_EXP_HDR_MIN_LENGTH) {
+				/* eap->length is on-wire (network) order, compare after ntoh16 */
+				u16 eap_len = ntoh16(eap->length);
+				/* bytes actually available for the EAP hdr+data in this skb */
+				u16 eap_data_avail = len - (ETHER_HDR_LEN + EAPOL_HDR_LEN);
+
+				if ((eap_len > EAP_EXP_HDR_MIN_LENGTH) &&
+					(eap_len >= EAP_EXP_ATTRIB_DATA_OFFSET) &&
+					(eap_len <= eap_data_avail)) {
 					/* opcode is at fixed offset */
 					u8 opcode = exp->opcode;
-					u16 eap_len = ntoh16(eap->length);
+					u16 parse_len = eap_len - EAP_EXP_ATTRIB_DATA_OFFSET;
 
 					WL_DBG(("[%s][WPS] EAP EXPANDED packet. opcode:%x len:%d\n",
 						ndev->name, opcode, eap_len));
@@ -25212,11 +25226,11 @@ wl_handle_wps_states(struct net_device *ndev, u8 *pkt, u16 len, bool direction)
 						if ((!tx_packet) &&
 							(exp->flags &
 							EAP_EXP_FLAGS_FRAGMENTED_DATA)) {
-							if ((eap_len - EAP_EXP_ATTRIB_DATA_OFFSET)
-							> 2) {
+							if (parse_len
+							> EAP_EXP_FRAGMENT_LEN_OFFSET) {
 								parse_buf +=
 								EAP_EXP_FRAGMENT_LEN_OFFSET;
-								eap_len -=
+								parse_len -=
 								EAP_EXP_FRAGMENT_LEN_OFFSET;
 								WL_DBG(("Rcvd EAP"
 								" fragmented pkt\n"));
@@ -25230,7 +25244,7 @@ wl_handle_wps_states(struct net_device *ndev, u8 *pkt, u16 len, bool direction)
 						}
 
 						msg = wl_find_attribute(parse_buf,
-							(eap_len - EAP_EXP_ATTRIB_DATA_OFFSET),
+							parse_len,
 							EAP_ATTRIB_MSGTYPE);
 						if (unlikely(!msg)) {
 							WL_ERR(("[WPS] ATTRIB MSG not found!\n"));
