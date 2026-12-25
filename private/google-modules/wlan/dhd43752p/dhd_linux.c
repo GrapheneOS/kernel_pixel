@@ -4033,7 +4033,7 @@ dhd_handle_pktdata(dhd_pub_t *dhdp, int ifidx, void *pkt, uint8 *pktdata, uint32
 	/* Dump packet data */
 	switch (pkt_type) {
 		case PKT_TYPE_DHCP:
-			dhd_dhcp_dump(dhdp, ifidx, pktdata, tx, &pkthash, pktfate);
+			dhd_dhcp_dump(dhdp, ifidx, pktdata, pktlen, tx, &pkthash, pktfate);
 			break;
 		case PKT_TYPE_ICMP:
 			dhd_icmp_dump(dhdp, ifidx, pktdata, tx, &pkthash, pktfate);
