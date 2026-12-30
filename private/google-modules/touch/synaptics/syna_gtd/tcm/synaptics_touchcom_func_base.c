@@ -1618,6 +1618,7 @@ exit:
 int syna_tcm_sleep(struct tcm_dev *tcm_dev, bool en)
 {
 	int retval = 0;
+	int retry;
 	unsigned char resp_code;
 	unsigned char command;
 
@@ -1628,13 +1629,18 @@ int syna_tcm_sleep(struct tcm_dev *tcm_dev, bool en)
 
 	command = (en) ? CMD_ENTER_DEEP_SLEEP : CMD_EXIT_DEEP_SLEEP;
 
-	retval = tcm_dev->write_message(tcm_dev,
-			command,
-			NULL,
-			0,
-			0,
-			&resp_code,
-			tcm_dev->msg_data.default_resp_reading);
+	/* the command is lost if the bus fails while it is sent, so resend it */
+	for (retry = 0; retry < 3; retry++) {
+		retval = tcm_dev->write_message(tcm_dev,
+				command,
+				NULL,
+				0,
+				0,
+				&resp_code,
+				tcm_dev->msg_data.default_resp_reading);
+		if (retval >= 0)
+			break;
+	}
 	if (retval < 0) {
 		LOGE("Fail to send command 0x%x\n", command);
 		goto exit;
