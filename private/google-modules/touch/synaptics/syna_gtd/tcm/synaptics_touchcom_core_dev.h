@@ -77,6 +77,9 @@
  * @brief: MESSAGE_HEADER_SIZE
  *         The size of message header
  *
+ * @brief: CMD_SLEEP_RESPONSE_TIMEOUT_MS
+ *         Time frame for a response to the deep sleep commands
+ *
  * @brief: CMD_RESPONSE_TIMEOUT_MS
  *         Time frame for a command execution
  *
@@ -119,6 +122,8 @@
 #define MESSAGE_HEADER_SIZE (4)
 
 #define CMD_RESPONSE_TIMEOUT_MS (3000)
+
+#define CMD_SLEEP_RESPONSE_TIMEOUT_MS (200)
 
 #define CMD_RESPONSE_POLLING_DELAY_MS (2)
 

@@ -1049,6 +1049,7 @@ static int syna_tcm_v1_write_message(struct tcm_dev *tcm_dev,
 	unsigned int xfer_length;
 	unsigned int remaining_length;
 	int timeout = 0;
+	int timeout_ms = CMD_RESPONSE_TIMEOUT_MS;
 	int polling_ms = 0;
 	struct tcm_message_data_blob *tcm_msg = NULL;
 	syna_pal_mutex_t *cmd_mutex = NULL;
@@ -1182,8 +1183,11 @@ static int syna_tcm_v1_write_message(struct tcm_dev *tcm_dev,
 	 * interrupt thread.
 	 */
 	timeout = 0;
+	if (command == CMD_ENTER_DEEP_SLEEP || command == CMD_EXIT_DEEP_SLEEP)
+		timeout_ms = CMD_SLEEP_RESPONSE_TIMEOUT_MS;
+
 	if (!in_polling)
-		polling_ms = CMD_RESPONSE_TIMEOUT_MS;
+		polling_ms = timeout_ms;
 	else
 		polling_ms = delay_ms_resp;
 
@@ -1209,7 +1213,7 @@ static int syna_tcm_v1_write_message(struct tcm_dev *tcm_dev,
 
 		timeout += polling_ms;
 
-	} while (timeout < CMD_RESPONSE_TIMEOUT_MS);
+	} while (timeout < timeout_ms);
 
 	/* check the status of response data
 	 * according to the touchcomm spec, each command message
@@ -1217,7 +1221,7 @@ static int syna_tcm_v1_write_message(struct tcm_dev *tcm_dev,
 	 */
 check_response:
 	if (ATOMIC_GET(tcm_msg->command_status) != CMD_STATE_IDLE) {
-		if (timeout >= CMD_RESPONSE_TIMEOUT_MS) {
+		if (timeout >= timeout_ms) {
 			LOGE("Timed out wait for response of command 0x%02x\n",
 				command);
 			retval = -ERR_TIMEDOUT;
