@@ -3578,6 +3578,21 @@ int exynos_pcie_rc_poweron(int ch_num)
 				}
 			}
 
+			/*
+			 * The PCI core enables L1 when it finds the endpoint.
+			 * Keep it off until the Wi-Fi driver votes for L1 and
+			 * its substates. The root port state saved here is
+			 * restored on every later link up.
+			 */
+			if (exynos_pcie->ep_device_type == EP_QC_WIFI) {
+				pcie_capability_clear_word(exynos_pcie->ep_pci_dev,
+							   PCI_EXP_LNKCTL,
+							   PCI_EXP_LNKCTL_ASPM_L1);
+				pcie_capability_clear_word(exynos_pcie->pci_dev,
+							   PCI_EXP_LNKCTL,
+							   PCI_EXP_LNKCTL_ASPM_L1);
+			}
+
 			if (pci_save_state(exynos_pcie->pci_dev)) {
 				dev_err(dev, "Failed to save pcie state\n");
 

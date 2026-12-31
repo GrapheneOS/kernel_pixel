@@ -995,6 +995,14 @@ static int cnss_set_pci_config_space(struct cnss_pci_data *pci_priv, bool save)
 		if (link_down_or_recovery) {
 			pci_priv->saved_state = NULL;
 		} else {
+#if IS_ENABLED(CONFIG_WCN_GOOGLE)
+			/*
+			 * Save with L1 and its substates off, so that restoring
+			 * does not enable them ahead of the root port. The next
+			 * cnss_pci_allow_l1() enables both ends.
+			 */
+			cnss_pci_prevent_l1(&pci_dev->dev);
+#endif
 			pci_save_state(pci_dev);
 			pci_priv->saved_state = pci_store_saved_state(pci_dev);
 		}
